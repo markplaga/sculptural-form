@@ -231,3 +231,12 @@ body.idle .clean-hint { opacity: 0; pointer-events: none; }
 .g-zoom button:last-child { border-radius: 0 6px 6px 0; }
 #rcZoomOut, #rcZoomIn { min-width: 52px; font-size: 20px; }
 .remote-card .bar .lbl { font-size: 14px; color: var(--muted); margin-right: 2px; }
+
+/* PWA-UPDATE-SYSTEM v2 */
+.update-bar { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 90; display: flex; flex-wrap: wrap; gap: 10px 16px;
+  align-items: center; justify-content: space-between; width: min(640px, calc(100% - 20px)); background: #fff; border: 1.5px solid var(--accent);
+  border-radius: 14px; padding: 10px 14px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.18); }
+.update-bar .row { display: flex; gap: 8px; }
+body.display .update-bar, body.clean .update-bar { display: none !important; }
+.appfoot { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+.appfoot button { font-size: 12px; padding: 4px 8px; }

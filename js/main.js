@@ -6,7 +6,7 @@ import { SculptureView, MATERIALS } from './scene3d.js';
 import { ShapeEditor } from './editor2d.js';
 import { Arranger } from './arrange2d.js';
 import { preparePieces, layoutSheets, sheetsToSvg, sheetToSvg, sheetsToDxf, meshesToStl, download, mapPiece } from './export.js';
-import { defaults, sanitize, saveLocal, loadLocal, clearLocal, INCH } from './settings.js';
+import { defaults, sanitize, saveLocal, loadLocal, clearLocal, INCH, STORAGE_KEY } from './settings.js';
 import { mutate, randomDesign, drawThumb, rng } from './variations.js';
 import * as link from './link.js';
 import { Gallery, loadGallery, saveGallery, addToGallery, examples, WALL_COLOURS, thumbFor } from './gallery.js';
@@ -696,7 +696,8 @@ function wake() {
   clearTimeout(idleTimer);
   // on a display, and in the gallery, the controls fade when nobody is using them
   idleTimer = setTimeout(() => {
-    if (mode === 'display' || galleryOpen()) document.body.classList.add('idle');
+    // in an ordinary gallery visit the controls stay put, unless it is touring
+    if (mode === 'display' || document.body.classList.contains('clean') || (galleryOpen() && gallery.tour)) document.body.classList.add('idle');
   }, mode === 'display' || document.body.classList.contains('clean') ? 3000 : 5000);
 }
 
@@ -1119,4 +1120,15 @@ build();
 commit();
 makeIdeas('mutate');
 routeHash();
+// PWA-UPDATE-SYSTEM v2 bridge: the update script is a separate <script>
+// and must not guess at this module's state, so expose only what an update
+// needs. The design is saved to this browser on every change; save() writes
+// it once more right before an update reloads the page. isDirty is true only
+// if that save fails (storage full or blocked), when a reload could lose work.
+window.__sculpturalFormUpdate = {
+  save: () => { saveLocal(state); },
+  isDirty: () => {
+    try { return localStorage.getItem(STORAGE_KEY) !== JSON.stringify(state); } catch { return true; }
+  },
+};
 window.__sf = { get gallery() { return gallery; }, get state() { return state; }, get sculpt() { return sculpt; }, get mode() { return mode; }, view, editor, arranger, setTab };

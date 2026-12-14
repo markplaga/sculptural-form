@@ -23,6 +23,30 @@ python3 -m http.server 8000
 (Opening the file directly via `file://` won't work, because browsers block ES
 modules there.) Three.js and Clipper are in `vendor/`, so it works offline.
 
+## Installing and updates
+
+Open https://markplaga.github.io/sculptural-form/ and use the browser's
+**Install** (or **Add to Home Screen** on a phone or tablet). The installed
+app works offline (the phone remote needs internet). It checks for a new
+version when it opens, when you come back to it after five minutes, and every
+hour; when one is ready a banner offers **Update now** or **Later**. The
+footer of the side panel shows the version and has **Check for updates**.
+Your design and gallery are saved in the browser, so updating loses nothing
+but the undo history.
+
+To publish a release (PWA-UPDATE-SYSTEM v2):
+
+```bash
+tools/bump-version.sh 1.0.1 "What changed"
+git commit -am "Release 1.0.1" && git push
+```
+
+The tool writes the new release into `index.html`, `sw.js` and
+`version.json` and checks they agree, and that `sw.js` precaches every file
+in `js/`, `css/` and `vendor/` (add a new file to `SHELL` and `SHELL_PATHS`
+in `sw.js`). Pushing without bumping still updates the website, but
+installed copies keep the release they have until the next bump.
+
 ## How a form is described
 
 1. **Shape**: a closed curve through a few control points. Start from a
@@ -187,4 +211,5 @@ below it, so it would need a spacer or a pin.
 | `js/arrange2d.js` | The Arrange canvas: drag, turn, spread out |
 | `js/gallery.js` | The walk-through gallery: room layout, spotlights, placards, walking and orbiting, gallery storage |
 | `js/link.js` | Display / remote pairing (PeerJS, or a Claude room), QR codes |
+| `sw.js`, `version.json`, `manifest.webmanifest`, `tools/bump-version.sh` | Install, offline use and updates (PWA-UPDATE-SYSTEM v2) |
 | `js/main.js` | UI wiring, units, undo / redo, display and remote modes |
