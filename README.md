@@ -5,7 +5,8 @@ well (a paisley, a teardrop, a comma), segment it into nested rings cut from
 one board, then stack and turn the rings around a shared pivot. Spread the
 rings out and arrange them by hand, see the finished piece on the wall in
 birch, other woods or acrylic, and export cut sheets for the laser or CNC.
-A phone can drive a full-screen display as a remote.
+Hang finished designs in a 3D gallery you can walk through, and use a phone
+as a remote for a full-screen display.
 
 ![the default paisley form](docs/screenshot.png)
 
@@ -65,6 +66,31 @@ selected piece and `[` `]` turn it. *Spread out* lays every ring out side by
 side, like pieces on the bench; *Back to stack* clears your moves. Your
 arrangement shows in the 3D view and is saved with the design.
 
+## Gallery
+
+**Add to gallery** hangs a copy of the current design; **Gallery** opens a
+room you can walk through (or open the page with `#gallery` on the end of
+the address). Six example pieces are there to start; remove them from the
+**Pieces** list.
+
+- **Walk**: drag to look around; W A S D or the arrow keys to walk (Shift
+  to walk faster, Q/E to turn); scroll to step forward or back. On a phone
+  or tablet, use the stick at the bottom left.
+- **Go to a piece**: tap it, or use ◀ ▶. **Tour** walks from piece to piece
+  on its own.
+- **Walk around it**: orbits a piece. Pieces on a stand can be seen from
+  every side, back included; wall pieces from either side, which shows the
+  layering and the shadows on the wall.
+- **Pieces**: rename pieces, choose *On a wall* or *On a stand* (a plinth in
+  the middle of the room), open one in the studio, or remove it.
+- **Walls**: gallery white, warm grey, sage, deep blue or charcoal.
+
+Each piece has its own spotlight and a placard with its name, material and
+size. Only the three pieces nearest you cast shadows, to keep it smooth on
+phones. The gallery is kept in this browser; a display that is being
+controlled by a phone keeps its own gallery, and *Add to gallery* on the
+phone adds to the display's.
+
 ## Remote: full screen on one device, controls on another
 
 1. On the device that shows the sculpture (a TV, laptop or tablet), tap
@@ -74,7 +100,8 @@ arrangement shows in the 3D view and is saved with the design.
    **Remote…** and enter the code.
 3. The phone becomes the control panel: every slider, preset and material
    change, plus views, light, sway, *Assemble*, and variation thumbnails,
-   shows on the display straight away. The display's design is loaded onto
+   shows on the display straight away. *Gallery on display* switches the
+   display to the gallery; ◀ ▶ and *Tour* walk it from the phone. The display's design is loaded onto
    the phone when it connects.
 
 Outside Claude the devices connect peer-to-peer with PeerJS (its public
@@ -143,5 +170,6 @@ below it, so it would need a spacer or a pin.
 | `js/variations.js` | Variations, random designs, thumbnails |
 | `js/settings.js` | Defaults, save / load |
 | `js/arrange2d.js` | The Arrange canvas: drag, turn, spread out |
+| `js/gallery.js` | The walk-through gallery: room layout, spotlights, placards, walking and orbiting, gallery storage |
 | `js/link.js` | Display / remote pairing (PeerJS, or a Claude room), QR codes |
 | `js/main.js` | UI wiring, units, undo / redo, display and remote modes |

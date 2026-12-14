@@ -166,3 +166,52 @@ body.display.idle .display-badge.mini { opacity: 0; }
 #arranger { flex: 1; width: 100%; min-height: 0; display: block; touch-action: none; }
 .ar-info { color: var(--muted); font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .display-badge { transition: none; } }
+
+/* ------------------------------------------------------------- gallery */
+.gallery { position: fixed; inset: 0; z-index: 60; background: #1c1c1c; color: #222; }
+.gallery .g-view { position: absolute; inset: 0; }
+.gallery .g-view canvas { display: block; cursor: grab; }
+.gallery .g-view canvas:active { cursor: grabbing; }
+.gallery.orbiting .g-view canvas { cursor: move; }
+.g-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  background: rgba(250, 248, 244, 0.88); backdrop-filter: blur(6px); border-radius: 10px; padding: 6px 8px; box-shadow: 0 2px 10px rgba(0,0,0,.15); }
+.g-top .g-title { font-size: 15px; margin: 0 6px; }
+.g-top .g-spacer { flex: 1; }
+.g-top label.inline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.g-help { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 999px;
+  background: rgba(20, 20, 20, 0.55); color: #f4f1ea; font-size: 13px; white-space: nowrap; pointer-events: none; transition: opacity .6s; }
+.g-help.fade { opacity: 0; }
+.g-card { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: center;
+  background: rgba(250, 248, 244, 0.94); border-radius: 12px; padding: 10px 14px; box-shadow: 0 4px 18px rgba(0,0,0,.25); max-width: calc(100% - 24px); }
+.g-card h3 { margin: 0; font-size: 16px; }
+.g-card p { margin: 2px 0 0; font-size: 13px; color: #5c574f; }
+.g-card .bar { margin: 0; }
+.g-stick { display: none; position: absolute; left: 22px; bottom: 60px; width: 120px; height: 120px; border-radius: 50%;
+  background: rgba(250, 248, 244, 0.25); border: 2px solid rgba(250, 248, 244, 0.6); touch-action: none; }
+.g-stick .knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%;
+  background: rgba(250, 248, 244, 0.85); box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+@media (pointer: coarse) { .g-stick { display: block; } .gallery.orbiting .g-stick { display: none; } .g-card { left: 160px; right: 10px; transform: none; bottom: 20px; } .gallery.orbiting .g-card { left: 10px; } }
+@media (max-width: 640px) {
+  .g-stick { left: 14px; bottom: 20px; }
+  .g-card { left: 150px; right: 8px; transform: none; bottom: 16px; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; }
+  .gallery.orbiting .g-card { left: 8px; }
+  .g-card h3 { font-size: 14px; }
+  .g-card p { font-size: 12px; }
+  .g-card .bar { gap: 4px; }
+  .g-card .bar button { padding: 6px 8px; font-size: 13px; min-height: 0; }
+  .g-help { bottom: auto; top: 118px; white-space: normal; text-align: center; width: max-content; max-width: 88%; font-size: 12px; }
+  .g-top .g-title { display: none; }
+}
+.g-drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(380px, 100%); overflow-y: auto; background: var(--panel, #f7f5f0);
+  box-shadow: -4px 0 20px rgba(0,0,0,.25); padding: 14px 16px 24px; }
+.g-drawer header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.g-drawer ul { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 10px; }
+.g-drawer li { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: start; padding-bottom: 10px; border-bottom: 1px solid var(--line, #ddd); }
+.g-drawer li canvas { width: 96px; height: 72px; border-radius: 6px; display: block; }
+.g-drawer li input { width: 100%; font-weight: 600; }
+.g-drawer li .bar { margin: 6px 0 0; gap: 4px; }
+.g-drawer li select { font-size: 13px; }
+.g-empty { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: rgba(250, 248, 244, 0.95);
+  border-radius: 12px; padding: 16px 22px; text-align: center; max-width: 340px; }
+.g-empty p { margin: 4px 0; }
+body.in-gallery { overflow: hidden; }

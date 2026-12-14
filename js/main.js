@@ -9,6 +9,7 @@ import { preparePieces, layoutSheets, sheetsToSvg, sheetToSvg, sheetsToDxf, mesh
 import { defaults, sanitize, saveLocal, loadLocal, clearLocal, INCH } from './settings.js';
 import { mutate, randomDesign, drawThumb, rng } from './variations.js';
 import * as link from './link.js';
+import { Gallery, loadGallery, saveGallery, addToGallery, examples, WALL_COLOURS, thumbFor } from './gallery.js';
 
 const $ = id => document.getElementById(id);
 
@@ -609,6 +610,11 @@ async function startDisplay() {
 }
 
 function runCommand(c, v) {
+  if (c === 'gallery') { if (v) openGallery(); else closeGallery(); return; }
+  if (c === 'gstep') { if (!galleryOpen()) openGallery(); gallery.step(v < 0 ? -1 : 1); return; }
+  if (c === 'gtour') { if (!galleryOpen()) openGallery(); gallery.setTour(!!v); return; }
+  if (c === 'gadd') { const r = addToGallery(state); if (r && galleryOpen()) { galleryItems = loadGallery(); persistGallery(true); } return; }
+  if (['view', 'build', 'sway'].includes(c)) closeGallery();
   if (c === 'view' && ['front', 'angled', 'side', 'low'].includes(v)) { view.sway = false; view.setView(v); }
   else if (c === 'build') view.playBuild();
   else if (c === 'sway') view.sway = !!v;
@@ -659,6 +665,7 @@ function sendCmd(c, v) { if (mode === 'remote' && conn) conn.send({ t: 'cmd', c,
 
 function routeHash() {
   const h = location.hash.slice(1);
+  if (h === 'gallery') { if (!galleryOpen()) openGallery(); return; }
   if (h === 'display') { if (mode !== 'display') startDisplay(); }
   else if (h.startsWith('remote-')) { const code = link.cleanCode(h.slice(7)); if (mode !== 'remote') startRemote(code); }
 }
@@ -669,6 +676,177 @@ function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => { if (mode === 'display') document.body.classList.add('idle'); }, 3500);
+}
+
+// ---------------------------------------------------------------- gallery --
+
+let gallery = null, galleryItems = [], helpTimer = 0;
+const isTouch = () => window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+
+function galleryHelp(orbiting) {
+  const el = $('gHelp');
+  el.textContent = orbiting
+    ? (isTouch() ? 'Drag to walk around the piece · pinch to zoom' : 'Drag to walk around the piece · scroll to zoom')
+    : (isTouch() ? 'Drag to look around · use the stick to walk · tap a piece to go to it'
+      : 'Drag to look · W A S D or arrow keys to walk · tap a piece to go to it · Esc to leave');
+  el.classList.remove('fade');
+  clearTimeout(helpTimer);
+  helpTimer = setTimeout(() => el.classList.add('fade'), 8000);
+}
+
+function galleryCard(p, orbiting) {
+  const card = $('gCard');
+  if (!p) { card.hidden = true; return; }
+  card.hidden = false;
+  card.piece = p;
+  $('gcName').textContent = p.item.name || 'Untitled form';
+  const s = p.s;
+  const len = mm => (s.units === 'in' ? `${fmt(mm / INCH, 1)} in` : `${fmt(mm)} mm`);
+  const mat = (MATERIALS[s.material] || MATERIALS.birch).name;
+  $('gcMeta').textContent = `${mat} · ${len(p.w)} × ${len(p.h)} · ${p.stand ? 'on a stand' : 'on the wall'}`;
+  $('gcOrbit').textContent = orbiting ? 'Back to walking' : (p.stand ? 'Walk around it' : 'Look from the side');
+  galleryHelp(orbiting);
+}
+
+function ensureGallery() {
+  if (gallery) return gallery;
+  gallery = new Gallery($('gallery'), {
+    onCard: galleryCard,
+    onTour: on => { $('gTour').checked = on; },
+  });
+  fillSelect($('gWall'), WALL_COLOURS.map(([c, n]) => [c, n]));
+  $('gWall').value = gallery.wallColour;
+  return gallery;
+}
+
+function openGallery() {
+  const g = ensureGallery();
+  galleryItems = loadGallery();
+  $('gallery').hidden = false;
+  document.body.classList.add('in-gallery');
+  g.setItems(galleryItems);
+  g.start();
+  g.show();
+  $('gEmpty').hidden = galleryItems.length > 0;
+  $('gCard').hidden = true;
+  galleryHelp(false);
+  if (mode === 'normal' && location.hash !== '#gallery') history.replaceState(null, '', '#gallery');
+}
+
+function closeGallery() {
+  if (!gallery || $('gallery').hidden) return;
+  gallery.hide();
+  $('gallery').hidden = true;
+  $('gDrawer').hidden = true;
+  document.body.classList.remove('in-gallery');
+  if (location.hash === '#gallery') history.replaceState(null, '', location.pathname + location.search);
+  view.resize();
+}
+
+const galleryOpen = () => !!gallery && !$('gallery').hidden;
+
+function persistGallery(rebuild) {
+  if (!saveGallery(galleryItems)) toast('Could not save the gallery here (browser storage is full or blocked).');
+  if (rebuild && gallery) {
+    gallery.setItems(galleryItems);
+    gallery.collide();
+    gallery.applyCamera();
+    $('gEmpty').hidden = galleryItems.length > 0;
+    $('gCard').hidden = true;
+  }
+}
+
+function renderGalleryList() {
+  const ul = $('gItems');
+  ul.innerHTML = '';
+  galleryItems.forEach((it, i) => {
+    const li = document.createElement('li');
+    const cv = document.createElement('canvas');
+    const box = document.createElement('div');
+    const name = document.createElement('input');
+    name.type = 'text';
+    name.value = it.name;
+    name.setAttribute('aria-label', 'Name');
+    name.onchange = () => { it.name = name.value.trim().slice(0, 80) || 'Untitled form'; it.state.name = it.name; persistGallery(true); };
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    const place = document.createElement('select');
+    fillSelect(place, [['wall', 'On a wall'], ['stand', 'On a stand']]);
+    place.value = it.place;
+    place.onchange = () => { it.place = place.value; persistGallery(true); };
+    const visit = document.createElement('button');
+    visit.textContent = 'Go to';
+    visit.onclick = () => {
+      const p = gallery.pieceById(it.id);
+      if (p) gallery.goTo(p);
+      if (window.innerWidth < 700) $('gDrawer').hidden = true;
+    };
+    const studio = document.createElement('button');
+    studio.textContent = 'Studio';
+    studio.title = 'Open this design in the studio';
+    studio.onclick = () => openInStudio(it);
+    const del = document.createElement('button');
+    del.textContent = 'Remove';
+    del.onclick = () => {
+      if (del.dataset.sure !== '1') {
+        del.dataset.sure = '1'; del.textContent = 'Sure?';
+        setTimeout(() => { del.dataset.sure = ''; del.textContent = 'Remove'; }, 3000);
+        return;
+      }
+      galleryItems.splice(i, 1);
+      persistGallery(true);
+      renderGalleryList();
+    };
+    bar.append(place, visit, studio, del);
+    box.append(name, bar);
+    li.append(cv, box);
+    ul.appendChild(li);
+    requestAnimationFrame(() => thumbFor(cv, it));
+  });
+}
+
+function openInStudio(item) {
+  replaceState(sanitize(JSON.parse(JSON.stringify(item.state))), { record: true, reframe: true });
+  closeGallery();
+  setTab('view');
+  toast(`“${item.name}” is open in the studio.`);
+}
+
+function addCurrentToGallery() {
+  if (mode === 'remote') { sendCmd('gadd'); toast('Added to the display’s gallery.'); return; }
+  const r = addToGallery(state);
+  if (!r) { toast('Could not save to the gallery here (browser storage is full or blocked).'); return; }
+  toast(`Added “${r.item.name}” to the gallery: ${r.count} piece${r.count === 1 ? '' : 's'}. Tap Gallery to walk through it.`);
+  if (galleryOpen()) { galleryItems = loadGallery(); persistGallery(true); }
+}
+
+function wireGallery() {
+  $('galleryBtn').onclick = openGallery;
+  $('addGallery').onclick = addCurrentToGallery;
+  $('gBack').onclick = closeGallery;
+  $('gPrev').onclick = () => gallery.step(-1);
+  $('gNext').onclick = () => gallery.step(1);
+  $('gTour').onchange = e => gallery.setTour(e.target.checked);
+  $('gWall').onchange = e => gallery.setWallColour(e.target.value);
+  $('gList').onclick = () => { const d = $('gDrawer'); d.hidden = !d.hidden; if (!d.hidden) renderGalleryList(); };
+  $('gDrawerClose').onclick = () => { $('gDrawer').hidden = true; };
+  $('gExamples').onclick = () => { galleryItems.push(...examples()); persistGallery(true); renderGalleryList(); };
+  $('gcOrbit').onclick = () => {
+    const p = $('gCard').piece;
+    if (!p) return;
+    if (gallery.orbitP) gallery.endOrbit(); else gallery.startOrbit(p);
+  };
+  $('gcStudio').onclick = () => { const p = $('gCard').piece; if (p) openInStudio(p.item); };
+  let rGallery = false;
+  $('rcGallery').onclick = () => {
+    rGallery = !rGallery;
+    $('rcGallery').textContent = rGallery ? 'Back to the sculpture' : 'Gallery on display';
+    sendCmd('gallery', rGallery);
+  };
+  $('rcGPrev').onclick = () => sendCmd('gstep', -1);
+  $('rcGNext').onclick = () => sendCmd('gstep', 1);
+  $('rcGTour').onchange = e => sendCmd('gtour', e.target.checked);
+  $('rcAddGallery').onclick = addCurrentToGallery;
 }
 
 // ------------------------------------------------------------------ wire --
@@ -850,9 +1028,18 @@ function wire() {
     if (mode === 'display') $('displayBadge').classList.remove('mini');
   });
 
+  wireGallery();
   window.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+    if (galleryOpen()) {
+      if (e.key === 'Escape') {
+        if (!$('gDrawer').hidden) $('gDrawer').hidden = true;
+        else if (gallery.orbitP) gallery.endOrbit();
+        else closeGallery();
+      }
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       e.shiftKey ? redo() : undo();
@@ -882,4 +1069,4 @@ build();
 commit();
 makeIdeas('mutate');
 routeHash();
-window.__sf = { get state() { return state; }, get sculpt() { return sculpt; }, get mode() { return mode; }, view, editor, arranger, setTab };
+window.__sf = { get gallery() { return gallery; }, get state() { return state; }, get sculpt() { return sculpt; }, get mode() { return mode; }, view, editor, arranger, setTab };

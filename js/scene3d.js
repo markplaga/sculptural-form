@@ -16,7 +16,7 @@ export const MATERIALS = {
   alternate: { name: 'Alternate: wood + acrylic (A)', kind: 'alternate' },
 };
 
-function woodTexture() {
+export function woodTexture() {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
   const g = c.getContext('2d');
@@ -44,7 +44,7 @@ function woodTexture() {
   return t;
 }
 
-function plasterTexture() {
+export function plasterTexture() {
   const n = 512;
   const c = document.createElement('canvas');
   c.width = c.height = n;
@@ -75,6 +75,85 @@ function plasterTexture() {
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+export function materialsFor(woodTex, s, layerIdx, n) {
+  const t = n > 1 ? layerIdx / (n - 1) : 0;
+  let spec = MATERIALS[s.material] || MATERIALS.mahogany;
+  if (spec.kind === 'alternate') {
+    spec = layerIdx % 2 === 0 ? MATERIALS[s.altWood || 'mahogany'] : MATERIALS.tinted;
+  }
+  const colA = new THREE.Color(s.colorA), colB = new THREE.Color(s.colorB);
+  const grad = colA.clone().lerp(colB, t);
+  if (spec.kind === 'wood') {
+    const tex = woodTex.clone();
+    tex.needsUpdate = true;
+    tex.repeat.set(1 / 260, 1 / 260);
+    tex.offset.set(Math.sin(layerIdx * 12.9898) * 0.5, Math.cos(layerIdx * 78.233) * 0.5);
+    const face = new THREE.MeshStandardMaterial({ color: spec.face, map: tex, roughness: 0.78 });
+    const edge = new THREE.MeshStandardMaterial({ color: s.burnEdges ? spec.edge : spec.face, roughness: 0.9, map: s.burnEdges ? null : tex });
+    return [face, edge];
+  }
+  if (spec.kind === 'paint') {
+    const face = new THREE.MeshStandardMaterial({ color: grad, roughness: 0.6 });
+    const edge = new THREE.MeshStandardMaterial({ color: grad.clone().multiplyScalar(0.8), roughness: 0.6 });
+    return [face, edge];
+  }
+  // acrylic: see-through faces, brighter edges (acrylic carries light to its cut edges)
+  const base = spec.useA ? colA : spec.gradient ? grad : new THREE.Color(spec.face);
+  const face = new THREE.MeshPhysicalMaterial({
+    color: base, roughness: spec.rough, metalness: 0, transparent: true, opacity: spec.opacity,
+    clearcoat: spec.rough < 0.3 ? 1 : 0, clearcoatRoughness: 0.05, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const edgeCol = base.clone();
+  const hsl = {}; edgeCol.getHSL(hsl);
+  edgeCol.setHSL(hsl.h, Math.min(1, hsl.s * 1.3), Math.min(0.75, hsl.l * 0.85));
+  const edge = new THREE.MeshPhysicalMaterial({
+    color: edgeCol, roughness: 0.2, transparent: true, opacity: Math.min(0.95, spec.opacity + 0.4),
+    emissive: edgeCol, emissiveIntensity: 0.12, depthWrite: false,
+  });
+  return [face, edge];
+}
+
+// The meshes of one sculpture (and its mirror twin), in mm, with the wall at
+// z = 0 and the layers stacking toward +z. Returns the group and its bounds.
+export function sculptureGroup(woodTex, sculpt, s, { shadows = true } = {}) {
+  const makeOne = () => {
+    const g = new THREE.Group();
+    const n = sculpt.layers.length;
+    for (const L of sculpt.layers) {
+      const shapes = L.local.map(r => {
+        const sh = new THREE.Shape(r.outer.map(([x, y]) => new THREE.Vector2(x, y)));
+        for (const h of r.holes) sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
+        return sh;
+      });
+      if (!shapes.length) continue;
+      const geo = new THREE.ExtrudeGeometry(shapes, { depth: s.thickness, bevelEnabled: false, curveSegments: 1 });
+      const mesh = new THREE.Mesh(geo, materialsFor(woodTex, s, L.i, n));
+      const z = s.standoff + L.zIndex * (s.thickness + s.gap) * (1 + s.explode);
+      mesh.position.set(L.transform.ox, L.transform.oy, z);
+      mesh.rotation.z = L.transform.angle;
+      mesh.castShadow = shadows;
+      mesh.receiveShadow = shadows;
+      mesh.userData = { exportable: true, finalZ: z, zIndex: L.zIndex };
+      mesh.renderOrder = L.zIndex;
+      g.add(mesh);
+    }
+    return g;
+  };
+  const group = new THREE.Group();
+  group.add(makeOne());
+  const b = sculpt.bounds;
+  let minX = b.minX, maxX = b.maxX;
+  if (s.mirror) {
+    const g2 = makeOne();
+    const axis = b.maxX + s.mirrorGap / 2;
+    g2.scale.x = -1;
+    g2.position.x = 2 * axis;
+    group.add(g2);
+    maxX = 2 * axis - b.minX;
+  }
+  return { group, bounds: { minX, maxX, minY: b.minY, maxY: b.maxY, depth: sculpt.stats.depth } };
 }
 
 export class SculptureView {
@@ -154,43 +233,7 @@ export class SculptureView {
     this.dirty = true;
   }
 
-  materialsFor(s, layerIdx, n) {
-    const t = n > 1 ? layerIdx / (n - 1) : 0;
-    let spec = MATERIALS[s.material] || MATERIALS.mahogany;
-    if (spec.kind === 'alternate') {
-      spec = layerIdx % 2 === 0 ? MATERIALS[s.altWood || 'mahogany'] : MATERIALS.tinted;
-    }
-    const colA = new THREE.Color(s.colorA), colB = new THREE.Color(s.colorB);
-    const grad = colA.clone().lerp(colB, t);
-    if (spec.kind === 'wood') {
-      const tex = this.woodTex.clone();
-      tex.needsUpdate = true;
-      tex.repeat.set(1 / 260, 1 / 260);
-      tex.offset.set(Math.sin(layerIdx * 12.9898) * 0.5, Math.cos(layerIdx * 78.233) * 0.5);
-      const face = new THREE.MeshStandardMaterial({ color: spec.face, map: tex, roughness: 0.78 });
-      const edge = new THREE.MeshStandardMaterial({ color: s.burnEdges ? spec.edge : spec.face, roughness: 0.9, map: s.burnEdges ? null : tex });
-      return [face, edge];
-    }
-    if (spec.kind === 'paint') {
-      const face = new THREE.MeshStandardMaterial({ color: grad, roughness: 0.6 });
-      const edge = new THREE.MeshStandardMaterial({ color: grad.clone().multiplyScalar(0.8), roughness: 0.6 });
-      return [face, edge];
-    }
-    // acrylic: see-through faces, brighter edges (acrylic carries light to its cut edges)
-    const base = spec.useA ? colA : spec.gradient ? grad : new THREE.Color(spec.face);
-    const face = new THREE.MeshPhysicalMaterial({
-      color: base, roughness: spec.rough, metalness: 0, transparent: true, opacity: spec.opacity,
-      clearcoat: spec.rough < 0.3 ? 1 : 0, clearcoatRoughness: 0.05, depthWrite: false, side: THREE.DoubleSide,
-    });
-    const edgeCol = base.clone();
-    const hsl = {}; edgeCol.getHSL(hsl);
-    edgeCol.setHSL(hsl.h, Math.min(1, hsl.s * 1.3), Math.min(0.75, hsl.l * 0.85));
-    const edge = new THREE.MeshPhysicalMaterial({
-      color: edgeCol, roughness: 0.2, transparent: true, opacity: Math.min(0.95, spec.opacity + 0.4),
-      emissive: edgeCol, emissiveIntensity: 0.12, depthWrite: false,
-    });
-    return [face, edge];
-  }
+  materialsFor(s, layerIdx, n) { return materialsFor(this.woodTex, s, layerIdx, n); }
 
   update(sculpt, s) {
     // dispose old
@@ -204,43 +247,9 @@ export class SculptureView {
     this.wallMat.color.set(s.wallColor);
     this.scene.background = new THREE.Color(s.wallColor).multiplyScalar(0.8);
 
-    const makeGroup = () => {
-      const g = new THREE.Group();
-      const n = sculpt.layers.length;
-      for (const L of sculpt.layers) {
-        const shapes = L.local.map(r => {
-          const sh = new THREE.Shape(r.outer.map(([x, y]) => new THREE.Vector2(x, y)));
-          for (const h of r.holes) sh.holes.push(new THREE.Path(h.map(([x, y]) => new THREE.Vector2(x, y))));
-          return sh;
-        });
-        if (!shapes.length) continue;
-        const geo = new THREE.ExtrudeGeometry(shapes, { depth: s.thickness, bevelEnabled: false, curveSegments: 1 });
-        const mesh = new THREE.Mesh(geo, this.materialsFor(s, L.i, n));
-        const z = s.standoff + L.zIndex * (s.thickness + s.gap) * (1 + s.explode) ;
-        mesh.position.set(L.transform.ox, L.transform.oy, z);
-        mesh.rotation.z = L.transform.angle;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        mesh.userData = { exportable: true, finalZ: z, zIndex: L.zIndex };
-        mesh.renderOrder = L.zIndex;
-        g.add(mesh);
-      }
-      return g;
-    };
-
-    const g1 = makeGroup();
-    this.root.add(g1);
-    const b = sculpt.bounds;
-    let minX = b.minX, maxX = b.maxX;
-    if (s.mirror) {
-      const g2 = makeGroup();
-      const axis = b.maxX + s.mirrorGap / 2;
-      g2.scale.x = -1;
-      g2.position.x = 2 * axis;
-      this.root.add(g2);
-      maxX = 2 * axis - b.minX;
-    }
-    this.bounds = { minX, maxX, minY: b.minY, maxY: b.maxY, depth: sculpt.stats.depth };
+    const { group, bounds } = sculptureGroup(this.woodTex, sculpt, s);
+    this.root.add(group);
+    this.bounds = bounds;
     this.placeLight();
     if (!this.framed) { this.setView('angled'); this.framed = true; }
     this.dirty = true;
@@ -293,7 +302,7 @@ export class SculptureView {
   playBuild() {
     const meshes = [];
     this.root.traverse(o => { if (o.isMesh) meshes.push(o); });
-    this.anim = { start: performance.now(), meshes, per: Math.max(120, Math.min(400, 3500 / Math.max(1, meshes.length / (this.root.children.length || 1)))) };
+    this.anim = { start: performance.now(), meshes, per: Math.max(120, Math.min(400, 3500 / Math.max(1, meshes.length / ((this.root.children[0] && this.root.children[0].children.length) || 1)))) };
     this.dirty = true;
   }
 

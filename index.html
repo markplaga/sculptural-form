@@ -26,6 +26,8 @@
         <button id="save" title="Download this design as a .form.json file">Save</button>
         <label class="button" title="Open a saved .form.json file">Open…<input id="open" type="file" accept=".json,application/json" hidden></label>
         <button id="reset" title="Start again from the default design">Reset</button>
+        <button id="galleryBtn" title="Walk through a 3D gallery of your saved pieces">Gallery</button>
+        <button id="addGallery" title="Hang a copy of this design in the gallery">Add to gallery</button>
         <button id="remoteBtn" class="primary" title="Show the sculpture full screen on one device and control it from another">Remote…</button>
         <label class="units" title="Units for every length">Units
           <select id="units"><option value="in">inches</option><option value="mm">mm</option></select>
@@ -56,6 +58,13 @@
         <button id="rcVary">Vary this</button><button id="rcRandom">Surprise me</button>
       </div>
       <div id="rcThumbs" class="thumbs small"></div>
+      <div class="bar">
+        <button id="rcGallery">Gallery on display</button>
+        <button id="rcGPrev" aria-label="Previous piece in the gallery">◀</button>
+        <button id="rcGNext" aria-label="Next piece in the gallery">▶</button>
+        <label class="check"><input id="rcGTour" type="checkbox"> Tour</label>
+        <button id="rcAddGallery">Add to gallery</button>
+      </div>
     </section>
 
     <details open>
@@ -225,6 +234,38 @@
       <div id="sheets" class="sheets"></div>
     </section>
   </main>
+</div>
+<div id="gallery" class="gallery" hidden>
+  <div class="g-view"></div>
+  <div class="g-top">
+    <button id="gBack" title="Back to the studio (Esc)">← Studio</button>
+    <strong class="g-title">Gallery</strong>
+    <span class="g-spacer"></span>
+    <button id="gPrev" title="Previous piece ([)" aria-label="Previous piece">◀</button>
+    <button id="gNext" title="Next piece (])" aria-label="Next piece">▶</button>
+    <label class="check" title="Walk from piece to piece on its own"><input id="gTour" type="checkbox"> Tour</label>
+    <label class="inline">Walls <select id="gWall"></select></label>
+    <button id="gList">Pieces</button>
+  </div>
+  <p id="gHelp" class="g-help"></p>
+  <div id="gCard" class="g-card" hidden>
+    <div><h3 id="gcName"></h3><p id="gcMeta"></p></div>
+    <div class="bar">
+      <button id="gcOrbit" class="primary">Walk around it</button>
+      <button id="gcStudio">Open in the studio</button>
+    </div>
+  </div>
+  <div class="g-stick" aria-hidden="true"><div class="knob"></div></div>
+  <aside id="gDrawer" class="g-drawer" hidden>
+    <header><strong>Pieces in the gallery</strong><button id="gDrawerClose" class="link" aria-label="Close">Close</button></header>
+    <p class="hint">Choose where each piece goes: hung on a wall, or on a stand in the middle of the room so you can walk all the way round it. Add more from the studio with <em>Add to gallery</em>.</p>
+    <ul id="gItems"></ul>
+    <button id="gExamples" class="link">Add the example pieces</button>
+  </aside>
+  <div id="gEmpty" class="g-empty" hidden>
+    <p><strong>The gallery is empty.</strong></p>
+    <p>In the studio, tap <em>Add to gallery</em> to hang the design you are working on.</p>
+  </div>
 </div>
 <script type="module" src="js/main.js"></script>
 </body>
