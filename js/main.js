@@ -4,22 +4,41 @@ import { PRESETS, reduceToControlPoints, normalizePoints } from './presets.js';
 import { buildSculpture, splineClosed, resampleClosed } from './geometry.js';
 import { SculptureView, MATERIALS } from './scene3d.js';
 import { ShapeEditor } from './editor2d.js';
-import { preparePieces, layoutSheets, sheetsToSvg, sheetToSvg, sheetsToDxf, meshesToStl, download } from './export.js';
-import { defaults, sanitize, saveLocal, loadLocal, clearLocal } from './settings.js';
+import { Arranger } from './arrange2d.js';
+import { preparePieces, layoutSheets, sheetsToSvg, sheetToSvg, sheetsToDxf, meshesToStl, download, mapPiece } from './export.js';
+import { defaults, sanitize, saveLocal, loadLocal, clearLocal, INCH } from './settings.js';
 import { mutate, randomDesign, drawThumb, rng } from './variations.js';
+import * as link from './link.js';
 
 const $ = id => document.getElementById(id);
 
 let state = loadLocal() || defaults();
 let sculpt = null;
 
+// --------------------------------------------------------------- units --
+
+// Lengths are always stored in mm; these keys are shown in the chosen unit.
+const LEN = new Set(['size', 'band', 'tipRound', 'ringGap', 'driftX', 'driftY', 'thickness', 'gap', 'standoff', 'mirrorGap']);
+const U = () => (state.units === 'in' ? INCH : 1);
+const unitName = () => (state.units === 'in' ? 'in' : 'mm');
+const toUnit = mm => {
+  const v = mm / U();
+  return state.units === 'in' ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100;
+};
+const fmt = (v, d = 0) => Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+const fmtLen = (mm, dIn = 2, dMm = 0) => (state.units === 'in' ? `${fmt(mm / INCH, dIn)} in` : `${fmt(mm, dMm)} mm`);
+const fmtArea = mm2 => (state.units === 'in' ? `${fmt(mm2 / (INCH * INCH), 1)} in²` : `${fmt(mm2)} mm²`);
+
 // ------------------------------------------------------------ controls --
 
 const SLIDERS = {
   shapeRows: [
-    ['size', 'Length', 40, 1500, 1, 'mm'],
-    ['band', 'Band width', 0, 60, 0.5, 'mm', '0 = solid piece'],
-    ['tipRound', 'Inner rounding', 0, 40, 0.5, 'mm', 'Rounds the inside of the cut-out and leaves more wood at the tips'],
+    ['size', 'Length', 40, 1500, 1, '', 'The longest side of the outermost piece'],
+    ['band', 'Band width', 0, 60, 0.5, '', 'How much material each ring keeps. 0 = solid pieces (scaled copies only)'],
+    ['tipRound', 'Inner rounding', 0, 40, 0.5, '', 'Rounds the inside of each cut-out and leaves more material at narrow tips'],
+  ],
+  segSliders: [
+    ['ringGap', 'Cut gap', 0, 6, 0.05, '', 'Leave 0 to cut neighbouring rings with one shared line (a laser). Set it to your bit width on a router.'],
   ],
   morphSliders: [
     ['morphBias', 'Morph timing', 0.25, 4, 0.05, '', 'Below 1: the change happens early in the stack. Above 1: late.'],
@@ -30,52 +49,72 @@ const SLIDERS = {
     ['rotBias', 'Turn timing', 0.25, 4, 0.05, '', 'Below 1: big turns first, then settling. Above 1: slow start, fast finish.'],
     ['scaleEnd', 'Last layer size', 0.2, 4, 0.01, '×'],
     ['scaleBias', 'Size timing', 0.25, 4, 0.05, ''],
-    ['driftX', 'Drift across', -600, 600, 1, 'mm', 'Slides each layer sideways as the stack builds'],
-    ['driftY', 'Drift up', -600, 600, 1, 'mm'],
+    ['driftX', 'Drift across', -600, 600, 1, '', 'Slides each layer sideways as the stack builds'],
+    ['driftY', 'Drift up', -600, 600, 1, ''],
     ['waveAmp', 'Wave', -90, 90, 1, '°', 'Adds a back-and-forth swing on top of the turn'],
     ['waveCycles', 'Wave cycles', 0.25, 6, 0.05, ''],
   ],
   materialRows: [
-    ['thickness', 'Thickness', 0.5, 25, 0.1, 'mm'],
-    ['gap', 'Spacer gap', 0, 30, 0.5, 'mm', 'Space between layers (spacers or standoffs)'],
-    ['standoff', 'Off the wall', 0, 150, 1, 'mm'],
+    ['thickness', 'Thickness', 0.5, 25, 0.1, ''],
+    ['gap', 'Spacer gap', 0, 30, 0.5, '', 'Space between layers (spacers or standoffs)'],
+    ['standoff', 'Off the wall', 0, 150, 1, ''],
     ['explode', 'Explode view', 0, 8, 0.1, '×', 'Spreads the layers apart to inspect them. Does not change the cut.'],
   ],
   mirrorRows: [
-    ['mirrorGap', 'Pair gap', -400, 800, 1, 'mm'],
+    ['mirrorGap', 'Pair gap', -400, 800, 1, ''],
   ],
 };
 
-const inputs = {}; // key -> { range, num }
+const inputs = {}; // key -> { range, num, row, unitEl, spec }
+
+function inchStep(maxMm) { return maxMm <= 60 ? 0.01 : maxMm <= 200 ? 0.05 : 0.1; }
 
 function buildSliders() {
   for (const [container, list] of Object.entries(SLIDERS)) {
     const el = $(container);
-    for (const [key, label, min, max, step, unit, title] of list) {
+    for (const spec of list) {
+      const [key, label, , , , unit, title] = spec;
       const row = document.createElement('label');
       row.className = 'slider';
       if (title) row.title = title;
-      row.innerHTML = `<span>${label}${unit ? ` <small>${unit}</small>` : ''}</span>
-        <input type="range" min="${min}" max="${max}" step="${step}">
-        <input type="number" min="${min}" max="${max}" step="${step}">`;
+      row.innerHTML = `<span><span class="lbl"></span> <small></small></span><input type="range"><input type="number">`;
+      row.querySelector('.lbl').textContent = label;
+      const unitEl = row.querySelector('small');
+      unitEl.textContent = unit;
       const [range, num] = row.querySelectorAll('input');
-      const set = (v, commitNow) => {
+      const set = v => {
         v = Number(v);
         if (!Number.isFinite(v)) return;
+        if (LEN.has(key)) v *= U();
         state[key] = key === 'layers' ? Math.round(v) : v;
-        if (document.activeElement !== num) num.value = state[key];
-        range.value = state[key];
+        const shown = LEN.has(key) ? toUnit(state[key]) : state[key];
+        if (document.activeElement !== num) num.value = shown;
+        range.value = shown;
         scheduleBuild();
-        if (commitNow) commit();
       };
       range.addEventListener('input', () => set(range.value));
       range.addEventListener('change', () => commit());
       num.addEventListener('input', () => set(num.value));
-      num.addEventListener('change', () => { num.value = state[key]; commit(); });
-      inputs[key] = { range, num };
+      num.addEventListener('change', () => { syncControls(); commit(); });
+      inputs[key] = { range, num, row, unitEl, spec };
       el.appendChild(row);
     }
   }
+}
+
+function applyUnits() {
+  for (const [key, { range, num, unitEl, spec }] of Object.entries(inputs)) {
+    if (!LEN.has(key)) continue;
+    const [, , min, max, step] = spec;
+    const u = U();
+    for (const el of [range, num]) {
+      el.min = min / u;
+      el.max = max / u;
+      el.step = state.units === 'in' ? inchStep(max) : step;
+    }
+    unitEl.textContent = unitName();
+  }
+  document.querySelectorAll('#tab-cut .u').forEach(el => { el.textContent = unitName(); });
 }
 
 function fillSelect(sel, entries) {
@@ -88,17 +127,32 @@ function fillSelect(sel, entries) {
 }
 
 function syncControls() {
+  applyUnits();
   for (const [key, { range, num }] of Object.entries(inputs)) {
-    range.value = state[key];
-    num.value = state[key];
+    const v = LEN.has(key) ? toUnit(state[key]) : state[key];
+    range.value = v;
+    if (document.activeElement !== num) num.value = v;
   }
+  const seg = state.mode === 'segment';
   $('designName').value = state.name;
+  $('units').value = state.units;
   $('presetA').value = PRESETS[state.presetA] ? state.presetA : '';
   $('presetB').value = PRESETS[state.presetB] ? state.presetB : '';
+  $('mode').value = state.mode;
+  $('segStyle').value = state.segStyle;
+  $('keepCore').checked = state.keepCore;
+  $('segRows').hidden = !seg;
+  $('morphCheck').hidden = seg;
   $('morph').checked = state.morph;
-  $('morphRows').hidden = !state.morph;
+  $('morphRows').hidden = seg || !state.morph;
+  inputs.scaleEnd.row.hidden = seg;
+  inputs.scaleBias.row.hidden = seg;
+  inputs.tipRound.row.hidden = seg && state.segStyle === 'scaled';
+  inputs.layers.row.querySelector('.lbl').textContent = seg ? 'Rings (up to)' : 'Layers';
   $('reverseStack').checked = state.reverseStack;
   $('material').value = state.material;
+  const stock = [...$('stock').options].find(o => o.value && Math.abs(Number(o.value) - state.thickness) < 0.01);
+  $('stock').value = stock ? stock.value : '';
   $('colorA').value = state.colorA;
   $('colorB').value = state.colorB;
   $('wallColor').value = state.wallColor;
@@ -106,47 +160,59 @@ function syncControls() {
   $('mirror').checked = state.mirror;
   $('mirrorRows').hidden = !state.mirror;
   $('lightAngle').value = state.lightAngle;
-  $('sheetW').value = state.sheet.w;
-  $('sheetH').value = state.sheet.h;
-  $('sheetMargin').value = state.sheet.margin;
-  $('sheetSpacing').value = state.sheet.spacing;
+  $('rcLight').value = state.lightAngle;
+  for (const [id, key] of [['sheetW', 'w'], ['sheetH', 'h'], ['sheetMargin', 'margin'], ['sheetSpacing', 'spacing']]) {
+    if (document.activeElement !== $(id)) $(id).value = toUnit(state.sheet[key]);
+  }
   $('sheetNest').checked = state.sheet.nest;
   $('sheetNumbers').checked = state.sheet.numbers;
   $('sheetScore').checked = state.sheet.scoreLines;
   document.querySelectorAll('#editWhich button').forEach(b => {
     b.classList.toggle('active', b.dataset.edit === editor.editing);
-    if (b.dataset.edit === 'B') b.disabled = !state.morph;
+    if (b.dataset.edit === 'B') b.disabled = seg || !state.morph;
   });
-  document.getElementById('stage').style.setProperty('--stage', state.wallColor);
+  $('stage').style.setProperty('--stage', state.wallColor);
 }
 
 // ------------------------------------------------------------- history --
 
-const history = { stack: [], index: -1 };
+const undoHist = { stack: [], index: -1 };
 function commit() {
   const snap = JSON.stringify(state);
-  if (history.stack[history.index] === snap) return;
-  history.stack = history.stack.slice(0, history.index + 1);
-  history.stack.push(snap);
-  if (history.stack.length > 200) history.stack.shift();
-  history.index = history.stack.length - 1;
+  if (undoHist.stack[undoHist.index] === snap) return;
+  undoHist.stack = undoHist.stack.slice(0, undoHist.index + 1);
+  undoHist.stack.push(snap);
+  if (undoHist.stack.length > 200) undoHist.stack.shift();
+  undoHist.index = undoHist.stack.length - 1;
   saveLocal(state);
   updateUndoButtons();
 }
 function restore(snap) {
   state = sanitize(JSON.parse(snap));
-  if (!state.morph && editor.editing === 'B') editor.editing = 'A';
+  if ((state.mode === 'segment' || !state.morph) && editor.editing === 'B') editor.editing = 'A';
   editor.view = null;
   syncControls();
   scheduleBuild();
   saveLocal(state);
   updateUndoButtons();
 }
-function undo() { if (history.index > 0) restore(history.stack[--history.index]); }
-function redo() { if (history.index < history.stack.length - 1) restore(history.stack[++history.index]); }
+function undo() { if (undoHist.index > 0) restore(undoHist.stack[--undoHist.index]); }
+function redo() { if (undoHist.index < undoHist.stack.length - 1) restore(undoHist.stack[++undoHist.index]); }
 function updateUndoButtons() {
-  $('undo').disabled = history.index <= 0;
-  $('redo').disabled = history.index >= history.stack.length - 1;
+  $('undo').disabled = undoHist.index <= 0;
+  $('redo').disabled = undoHist.index >= undoHist.stack.length - 1;
+}
+
+// Replace the whole design (an idea, an opened file, a message from the remote).
+function replaceState(next, { record = true, reframe = false } = {}) {
+  state = sanitize(next);
+  if ((state.mode === 'segment' || !state.morph) && editor.editing === 'B') editor.editing = 'A';
+  editor.view = null;
+  arranger.view = null;
+  if (reframe) view.framed = false;
+  syncControls();
+  scheduleBuild();
+  if (record) commit(); else saveLocal(state);
 }
 
 // ----------------------------------------------------------------- build --
@@ -168,9 +234,24 @@ const editor = new ShapeEditor($('editor'), {
   },
   onSelect(i) { $('delPt').disabled = i < 0; },
 });
+const arranger = new Arranger($('arranger'), {
+  getState: () => state,
+  getSculpt: () => sculpt,
+  setArrange(obj, done) {
+    state.arrange = obj;
+    scheduleBuild();
+    if (done) commit();
+  },
+  onSelect(i) {
+    for (const id of ['arLeft', 'arRight', 'arReset']) $(id).disabled = i < 0;
+    const L = i >= 0 && sculpt ? sculpt.layers.find(l => l.i === i) : null;
+    $('arInfo').textContent = L ? `Piece ${L.zIndex + 1} of ${sculpt.layers.length} (1 is against the wall).` : 'Tap a piece to select it.';
+  },
+});
 
 let buildQueued = false;
 function scheduleBuild() {
+  pushToDisplay();
   if (buildQueued) return;
   buildQueued = true;
   requestAnimationFrame(() => {
@@ -186,37 +267,49 @@ function build() {
     console.error(err);
     return;
   }
-  view.update(sculpt, state);
-  view.setLightAngle(state.lightAngle);
-  editor.draw();
+  if (mode !== 'remote') {
+    view.update(sculpt, state);
+    view.setLightAngle(state.lightAngle);
+  }
+  if (activeTab === 'shape') editor.draw();
+  if (activeTab === 'arrange') arranger.draw();
   updateInfo();
   if (activeTab === 'cut') updateCut();
   else cutDirty = true;
 }
 
-const fmt = (v, d = 0) => Number(v).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
-
 function updateInfo() {
   const st = sculpt.stats;
   const pair = state.mirror ? ' (one of the pair)' : '';
+  const seg = state.mode === 'segment';
   const rows = [
-    ['Size' + pair, `${fmt(st.width)} × ${fmt(st.height)} mm`],
-    ['Depth from wall', `${fmt(st.depth, 1)} mm`],
-    ['Pieces', `${st.count}${state.mirror ? ` × 2 = ${st.count * 2}` : ''}`],
-    ['Cut length', `${fmt(st.cutLength / 1000, 2)} m per sculpture`],
-    ['Material used', `${fmt(st.materialArea / 1e6, 3)} m²`],
+    ['Size' + pair, `${fmtLen(st.width, 1)} × ${fmtLen(st.height, 1)}`],
+    ['Depth from wall', fmtLen(st.depth, 2, 1)],
+    [seg ? 'Rings' : 'Pieces', `${st.count}${state.mirror ? ` × 2 = ${st.count * 2}` : ''}`],
+    ['Cut length', state.units === 'in' ? `${fmt(st.cutLength / INCH / 12, 1)} ft per sculpture` : `${fmt(st.cutLength / 1000, 2)} m per sculpture`],
+    ['Material in pieces', state.units === 'in' ? `${fmt(st.materialArea / (INCH * INCH * 144), 2)} ft²` : `${fmt(st.materialArea / 1e6, 3)} m²`],
   ];
-  if (st.minOverlap !== null) {
-    rows.push(['Smallest contact', `${fmt(st.minOverlap)} mm²`]);
-  }
+  if (st.minOverlap !== null) rows.push(['Smallest contact', fmtArea(st.minOverlap)]);
   const dl = $('info');
-  dl.innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  dl.innerHTML = '';
+  const add = (k, v, warn) => {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = k; dd.textContent = v;
+    if (warn) { dt.className = dd.className = 'warn'; }
+    dl.append(dt, dd);
+  };
+  rows.forEach(([k, v]) => add(k, v));
+  const wanted = Math.round(state.layers);
+  if (seg && st.count < wanted) {
+    add('Note', `Only ${st.count} ring${st.count === 1 ? '' : 's'} fit inside this shape at this band width. A narrower band, a bigger length, or the Even band ring shape gives more.`);
+  }
   if (st.weak.length) {
-    const none = sculpt.layers.filter(L => L.overlapBelow !== undefined && L.overlapBelow < 0.5).map(L => L.i + 1);
+    const none = sculpt.layers.filter(L => L.overlapBelow !== undefined && L.overlapBelow < 0.5).map(L => L.zIndex + 1);
+    const weak = sculpt.layers.filter(L => st.weak.includes(L.i + 1)).map(L => L.zIndex + 1);
     const msg = none.length
       ? `Layer${none.length > 1 ? 's' : ''} ${none.join(', ')} ${none.length > 1 ? 'do' : 'does'} not touch the layer below: it needs a spacer or a pin.`
-      : `Layer${st.weak.length > 1 ? 's' : ''} ${st.weak.join(', ')} only just touch${st.weak.length > 1 ? '' : 'es'} the layer below. Glue area is small.`;
-    dl.innerHTML += `<dt class="warn">Check</dt><dd class="warn">${msg}</dd>`;
+      : `Layer${weak.length > 1 ? 's' : ''} ${weak.join(', ')} only just touch${weak.length > 1 ? '' : 'es'} the layer below. Glue area is small.`;
+    add('Check', msg, true);
   }
 }
 
@@ -226,9 +319,7 @@ let cutDirty = true, lastSheets = null;
 function updateCut() {
   cutDirty = false;
   const pieces = preparePieces(sculpt, { scoreLines: state.sheet.scoreLines, numbers: state.sheet.numbers, band: state.band });
-  const all = state.mirror
-    ? [...pieces, ...pieces.map(p => mirrorPiece(p))]
-    : pieces;
+  const all = state.mirror ? [...pieces, ...pieces.map(mirrorPiece)] : pieces;
   const { sheets, oversize, groups } = layoutSheets(all, state.sheet);
   lastSheets = sheets;
   const box = $('sheets');
@@ -238,12 +329,15 @@ function updateCut() {
     const card = document.createElement('div');
     card.className = 'sheet-card';
     const head = document.createElement('header');
-    head.innerHTML = `<span>Sheet ${si + 1}${sh.oversize ? ' <span class="warn" style="color:#b3261e">(piece larger than your sheet)</span>' : ''} · ${fmt(sh.w)} × ${fmt(sh.h)} mm · ${sh.items.length} piece${sh.items.length > 1 ? 's' : ''}</span>`;
+    const title = document.createElement('span');
+    const n = sh.items.reduce((a, it) => a + Math.max(1, it.labels.length), 0);
+    title.textContent = `Sheet ${si + 1}${sh.oversize ? ' (larger than your sheet)' : ''} · ${fmtLen(sh.w, 1)} × ${fmtLen(sh.h, 1)} · ${n} piece${n > 1 ? 's' : ''}`;
+    if (sh.oversize) title.style.color = '#b3261e';
     const b = document.createElement('button');
     b.textContent = 'SVG';
     b.title = 'Download just this sheet';
     b.onclick = () => save(`${fileBase()}-sheet-${si + 1}.svg`, sheetToSvg(sh), 'image/svg+xml');
-    head.appendChild(b);
+    head.append(title, b);
     card.appendChild(head);
     const cv = document.createElement('canvas');
     const scale = Math.min(maxW / sh.w, 520 / sh.h, 2);
@@ -253,20 +347,22 @@ function updateCut() {
     box.appendChild(card);
     drawSheet(cv, sh, scale);
   });
-  const nested = state.sheet.nest && groups < all.length ? ` (nested into ${groups} blank${groups !== 1 ? 's' : ''})` : '';
-  $('cutSummary').innerHTML = `${all.length} pieces${nested} on ${sheets.length} sheet${sheets.length !== 1 ? 's' : ''} of ${fmt(state.sheet.w)} × ${fmt(state.sheet.h)} mm.`
-    + (oversize ? ` <span class="warn">${oversize} piece${oversize > 1 ? 's are' : ' is'} bigger than the sheet and ${oversize > 1 ? 'are' : 'is'} shown on ${oversize > 1 ? 'their own sheets' : 'its own sheet'}.</span>` : '')
-    + ` Red = cut, blue = score line showing where the next layer sits, black = layer number (1 is against the wall).`;
+  const seg = state.mode === 'segment';
+  const count = sculpt.layers.length * (state.mirror ? 2 : 1);
+  const what = seg
+    ? `${count} rings cut from ${all.length} blank${all.length !== 1 ? 's' : ''}`
+    : `${count} pieces${state.sheet.nest && groups < all.length ? ` (nested into ${groups} blank${groups !== 1 ? 's' : ''})` : ''}`;
+  const sum = $('cutSummary');
+  sum.textContent = `${what} on ${sheets.length} sheet${sheets.length !== 1 ? 's' : ''} of ${fmtLen(state.sheet.w, 1)} × ${fmtLen(state.sheet.h, 1)}.`
+    + (oversize ? ` ${oversize} ${oversize > 1 ? 'are' : 'is'} bigger than the sheet and shown on ${oversize > 1 ? 'their own sheets' : 'its own sheet'}.` : '')
+    + ' Red = cut, blue = score line showing where the next layer sits, black = layer number (1 is against the wall).'
+    + (seg && !(state.ringGap > 0) ? ' Neighbouring rings share one cut line.' : '');
 }
 
 function mirrorPiece(p) {
-  const f = pts => pts.map(([x, y]) => [p.w - x, y]).reverse();
-  return {
-    ...p, stackPos: p.stackPos + "'",
-    regions: p.regions.map(r => ({ outer: f(r.outer), holes: r.holes.map(f) })),
-    score: p.score.map(f),
-    label: p.label ? [p.w - p.label[0], p.label[1]] : null,
-  };
+  const m = mapPiece(p, pts => pts.map(([x, y]) => [p.w - x, y]).reverse());
+  m.labels = m.labels.map(l => ({ ...l, text: l.text + '′' }));
+  return m;
 }
 
 function drawSheet(cv, sh, scale) {
@@ -286,6 +382,8 @@ function drawSheet(cv, sh, scale) {
     for (const r of it.regions) { ring(r.outer); r.holes.forEach(h => ring(h)); }
     g.fillStyle = '#dcc0a8';
     g.fill('evenodd');
+    g.beginPath();
+    it.cuts.forEach(c => ring(c));
     g.lineWidth = 0.6 / scale;
     g.strokeStyle = '#d0021b';
     g.stroke();
@@ -296,22 +394,22 @@ function drawSheet(cv, sh, scale) {
       g.lineWidth = 0.5 / scale;
       g.stroke();
     }
-    if (it.label) {
+    for (const l of it.labels) {
       g.save();
-      g.translate(it.label[0], it.label[1]);
+      g.translate(l.p[0], l.p[1]);
       g.scale(1, -1);
       g.fillStyle = '#111';
       g.font = `${Math.max(it.textH, 9 / scale)}px system-ui, sans-serif`;
       g.textAlign = 'center';
       g.textBaseline = 'middle';
-      g.fillText(String(it.stackPos), 0, 0);
+      g.fillText(l.text, 0, 0);
       g.restore();
     }
   }
 }
 
 function toast(msg) {
-  let el = document.getElementById('toast');
+  let el = $('toast');
   if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
   el.textContent = msg;
   el.classList.add('on');
@@ -341,11 +439,10 @@ function fileBase() {
 // ------------------------------------------------------------------ ideas --
 
 let ideaStates = [];
-function makeIdeas(kind) {
+function makeIdeas(kind, box = $('ideaThumbs'), count = 6) {
   const strength = Number($('ideaStrength').value);
   const R = rng();
-  ideaStates = Array.from({ length: 6 }, () => (kind === 'random' ? randomDesign(state, R) : mutate(state, strength, R)));
-  const box = $('ideaThumbs');
+  ideaStates = Array.from({ length: count }, () => (kind === 'random' ? randomDesign(state, R) : mutate(state, strength, R)));
   box.innerHTML = '';
   ideaStates.forEach((s, i) => {
     const cv = document.createElement('canvas');
@@ -355,13 +452,7 @@ function makeIdeas(kind) {
       const sc = buildSculpture(s);
       requestAnimationFrame(() => drawThumb(cv, sc, s));
     } catch (e) { console.warn(e); }
-    cv.onclick = () => {
-      state = sanitize(JSON.parse(JSON.stringify(ideaStates[i])));
-      editor.view = null;
-      syncControls();
-      scheduleBuild();
-      commit();
-    };
+    cv.onclick = () => replaceState(JSON.parse(JSON.stringify(ideaStates[i])));
   });
 }
 
@@ -372,7 +463,6 @@ function transformShape(fn, alsoPivot) {
   const key = editedKey();
   state[key] = state[key].map(p => fn(p).map(v => Math.round(v * 1000) / 1000));
   if (alsoPivot && key === 'shapeA') state.pivot = fn(state.pivot).map(v => Math.round(v * 1000) / 1000);
-  // flips reverse the winding; keep it counter-clockwise
   if (key === 'shapeA') state.presetA = 'custom'; else state.presetB = 'custom';
   editor.view = null;
   syncControls();
@@ -414,7 +504,7 @@ async function importSvg(file) {
   svg.appendChild(clone);
   document.body.appendChild(svg);
   try {
-    let len = clone.getTotalLength();
+    const len = clone.getTotalLength();
     // only the first sub-path: stop when the outline jumps (a "move to")
     const dense = [];
     const N = 600;
@@ -448,8 +538,137 @@ function setTab(t) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
   document.querySelectorAll('.tab').forEach(s => s.classList.toggle('active', s.id === 'tab-' + t));
   if (t === 'shape') { editor.view = null; editor.draw(); }
+  if (t === 'arrange') { arranger.view = null; arranger.draw(); }
   if (t === 'cut' && (cutDirty || !lastSheets)) updateCut();
   if (t === 'view') view.resize();
+}
+
+// ------------------------------------------------- display and remote --
+//
+// '#display' turns this device into a full-screen display with a room code;
+// '#remote-<code>' turns it into a remote for that display.
+
+let mode = 'normal', conn = null, displayCode = '', pushTimer = 0, lastPush = 0;
+
+function setDot(el, status) {
+  el.className = 'dot ' + (status === 'connected' ? 'ok' : status === 'error' ? 'bad' : status === 'waiting' ? 'wait' : '');
+}
+
+function leaveMode() {
+  if (conn) conn.close();
+  conn = null;
+  mode = 'normal';
+  document.body.classList.remove('display', 'remote', 'idle');
+  $('displayBadge').hidden = true;
+  $('remoteCard').hidden = true;
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  view.setInset(0);
+  updateInset();
+  view.framed = false;
+  scheduleBuild();
+}
+
+async function startDisplay() {
+  if (mode !== 'normal') leaveMode();
+  mode = 'display';
+  try { displayCode = sessionStorage.getItem('sf-display-code') || ''; } catch { /* ignore */ }
+  if (!displayCode) displayCode = link.newCode();
+  try { sessionStorage.setItem('sf-display-code', displayCode); } catch { /* ignore */ }
+  if (location.hash !== '#display') history.replaceState(null, '', '#display');
+  document.body.classList.add('display');
+  $('remoteMenu').hidden = true;
+  setTab('view');
+  $('displayBadge').hidden = false;
+  $('displayBadge').classList.remove('mini');
+  $('badgeCode').textContent = displayCode;
+  const url = link.remoteUrl(displayCode);
+  $('badgeHint').textContent = `Scan the code, or open Sculptural Form on your phone, tap Remote… and enter ${displayCode}.`;
+  link.drawQr($('qr'), url, 280).then(ok => $('qr').classList.toggle('none', !ok));
+  view.setInset(0);
+  view.framed = false;
+  scheduleBuild();
+  conn = await link.open({
+    role: 'display',
+    code: displayCode,
+    onStatus(status, detail) {
+      if (mode !== 'display') return;
+      setDot($('dbDot'), status);
+      $('dbText').textContent = status === 'connected' ? 'Remote connected'
+        : status === 'waiting' ? 'Waiting for a remote…'
+        : status === 'error' ? (detail || 'Connection problem') : 'Connecting…';
+      // once a remote is connected, shrink the badge out of the way
+      $('displayBadge').classList.toggle('mini', status === 'connected');
+    },
+    onMessage(msg) {
+      if (msg.t === 'hello') conn && conn.send({ t: 'state', s: state });
+      else if (msg.t === 'state' && msg.s && typeof msg.s === 'object') replaceState(msg.s, { record: false });
+      else if (msg.t === 'cmd') runCommand(msg.c, msg.v);
+    },
+  });
+}
+
+function runCommand(c, v) {
+  if (c === 'view' && ['front', 'angled', 'side', 'low'].includes(v)) { view.sway = false; view.setView(v); }
+  else if (c === 'build') view.playBuild();
+  else if (c === 'sway') view.sway = !!v;
+}
+
+async function startRemote(code) {
+  code = link.cleanCode(code);
+  if (code.length < 4) { toast('Enter the room code shown on the display.'); return; }
+  if (mode !== 'normal') leaveMode();
+  mode = 'remote';
+  if (location.hash !== '#remote-' + code) history.replaceState(null, '', '#remote-' + code);
+  document.body.classList.add('remote');
+  $('remoteMenu').hidden = true;
+  $('remoteCard').hidden = false;
+  $('rcText').textContent = 'Connecting…';
+  let gotState = false;
+  conn = await link.open({
+    role: 'remote',
+    code,
+    onStatus(status, detail) {
+      if (mode !== 'remote') return;
+      setDot($('rcDot'), status);
+      $('rcText').textContent = status === 'connected' ? `Controlling display ${code}`
+        : status === 'error' ? (detail || 'Connection problem')
+        : (detail || `Looking for display ${code}…`);
+    },
+    onMessage(msg) {
+      // take the display's design once, when we first connect
+      if (msg.t === 'state' && !gotState && msg.s && typeof msg.s === 'object') {
+        gotState = true;
+        replaceState(msg.s, { record: true });
+      }
+    },
+  });
+  makeIdeas('mutate', $('rcThumbs'), 3);
+}
+
+// Send the whole design to the display, at most ~12 times a second.
+function pushToDisplay() {
+  if (mode !== 'remote' || !conn) return;
+  const send = () => { lastPush = Date.now(); pushTimer = 0; conn && conn.send({ t: 'state', s: state }); };
+  if (pushTimer) return;
+  const wait = Math.max(0, 80 - (Date.now() - lastPush));
+  pushTimer = setTimeout(send, wait);
+}
+
+function sendCmd(c, v) { if (mode === 'remote' && conn) conn.send({ t: 'cmd', c, v }); }
+
+function routeHash() {
+  const h = location.hash.slice(1);
+  if (h === 'display') { if (mode !== 'display') startDisplay(); }
+  else if (h.startsWith('remote-')) { const code = link.cleanCode(h.slice(7)); if (mode !== 'remote') startRemote(code); }
+}
+
+// hide the cursor and the small badge on an idle display
+let idleTimer = 0;
+function wake() {
+  document.body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (mode === 'display') document.body.classList.add('idle'); }, 3500);
 }
 
 // ------------------------------------------------------------------ wire --
@@ -468,7 +687,8 @@ function wire() {
     state.presetA = e.target.value;
     state.shapeA = p.points.map(q => q.slice());
     state.pivot = p.pivot.slice();
-    editor.view = null; editor.selected = -1;
+    state.arrange = {};
+    editor.view = null; editor.selected = -1; arranger.view = null;
     scheduleBuild(); commit();
   };
   $('presetB').onchange = e => {
@@ -485,19 +705,32 @@ function wire() {
   bool('morph', 'morph', () => { if (!state.morph) editor.editing = 'A'; editor.view = null; });
   bool('reverseStack', 'reverseStack');
   bool('burnEdges', 'burnEdges');
+  bool('keepCore', 'keepCore');
   bool('mirror', 'mirror', () => { view.framed = false; });
-  $('material').onchange = e => { state.material = e.target.value; scheduleBuild(); commit(); };
+  const select = (id, key, after) => {
+    $(id).onchange = e => { state[key] = e.target.value; after && after(); syncControls(); scheduleBuild(); commit(); };
+  };
+  select('mode', 'mode', () => { state.arrange = {}; arranger.view = null; if (state.mode === 'segment') editor.editing = 'A'; });
+  select('segStyle', 'segStyle');
+  select('material', 'material');
+  select('units', 'units');
+  $('stock').onchange = e => {
+    if (!e.target.value) return;
+    state.thickness = Number(e.target.value);
+    syncControls(); scheduleBuild(); commit();
+  };
   for (const id of ['colorA', 'colorB', 'wallColor']) {
     $(id).oninput = e => { state[id] = e.target.value; syncControls(); scheduleBuild(); };
     $(id).onchange = () => commit();
   }
-  $('designName').onchange = e => { state.name = e.target.value.trim() || 'Untitled form'; commit(); };
+  $('designName').onchange = e => { state.name = e.target.value.trim() || 'Untitled form'; commit(); pushToDisplay(); };
 
   // sculpture toolbar
   document.querySelectorAll('[data-view]').forEach(b => { b.onclick = () => { $('sway').checked = view.sway = false; view.setView(b.dataset.view); }; });
   $('build').onclick = () => view.playBuild();
   $('sway').onchange = e => { view.sway = e.target.checked; };
-  $('lightAngle').oninput = e => { state.lightAngle = Number(e.target.value); view.setLightAngle(state.lightAngle); };
+  const light = e => { state.lightAngle = Number(e.target.value); view.setLightAngle(state.lightAngle); pushToDisplay(); };
+  $('lightAngle').oninput = light;
   $('lightAngle').onchange = () => commit();
   $('snapshot').onclick = () => {
     const url = view.snapshot(2);
@@ -526,25 +759,32 @@ function wire() {
   $('fewerPts').onclick = () => resamplePoints(0.5);
   $('delPt').onclick = () => editor.deletePoint();
   $('copyAB').onclick = () => {
-    if (editor.editing === 'A') { state.shapeB = state.shapeA.map(p => p.slice()); state.presetB = 'custom'; state.morph = true; }
+    if (editor.editing === 'A') { state.shapeB = state.shapeA.map(p => p.slice()); state.presetB = 'custom'; state.morph = true; state.mode = 'scale'; }
     else { state.shapeA = state.shapeB.map(p => p.slice()); state.presetA = 'custom'; }
     syncControls(); scheduleBuild(); commit();
   };
   $('importSvg').onchange = e => { const f = e.target.files[0]; if (f) importSvg(f); e.target.value = ''; };
   $('showStack').onchange = e => { editor.showStack = e.target.checked; editor.view = null; editor.draw(); };
 
-  // cut sheet settings
+  // arrange tools
+  $('arSpread').onclick = () => arranger.spreadOut();
+  $('arStack').onclick = () => { state.arrange = {}; arranger.view = null; scheduleBuild(); commit(); };
+  $('arLeft').onclick = () => arranger.nudge(0, 0, 15);
+  $('arRight').onclick = () => arranger.nudge(0, 0, -15);
+  $('arReset').onclick = () => arranger.resetSelected();
+  $('arFit').onclick = () => { arranger.view = null; arranger.draw(); };
+
+  // cut sheet settings (shown in the chosen unit)
   const sheetNum = (id, key) => {
     $(id).onchange = e => {
       const v = Number(e.target.value);
-      if (Number.isFinite(v) && v >= 0) state.sheet[key] = v;
-      syncControls(); updateCut(); commit();
+      if (Number.isFinite(v) && v >= 0) state.sheet[key] = v * U();
+      syncControls(); updateCut(); commit(); pushToDisplay();
     };
   };
   sheetNum('sheetW', 'w'); sheetNum('sheetH', 'h'); sheetNum('sheetMargin', 'margin'); sheetNum('sheetSpacing', 'spacing');
-  $('sheetNest').onchange = e => { state.sheet.nest = e.target.checked; updateCut(); commit(); };
-  $('sheetNumbers').onchange = e => { state.sheet.numbers = e.target.checked; updateCut(); commit(); };
-  $('sheetScore').onchange = e => { state.sheet.scoreLines = e.target.checked; updateCut(); commit(); };
+  const sheetBool = (id, key) => { $(id).onchange = e => { state.sheet[key] = e.target.checked; updateCut(); commit(); pushToDisplay(); }; };
+  sheetBool('sheetNest', 'nest'); sheetBool('sheetNumbers', 'numbers'); sheetBool('sheetScore', 'scoreLines');
   $('dlSvg').onclick = () => { if (!lastSheets) updateCut(); save(`${fileBase()}-cut.svg`, sheetsToSvg(lastSheets), 'image/svg+xml'); };
   $('dlDxf').onclick = () => { if (!lastSheets) updateCut(); save(`${fileBase()}-cut.dxf`, sheetsToDxf(lastSheets), 'application/dxf'); };
 
@@ -555,9 +795,9 @@ function wire() {
     e.target.value = '';
     if (!f) return;
     try {
-      state = sanitize(JSON.parse(await f.text()));
-      editor.editing = 'A'; editor.view = null; view.framed = false;
-      syncControls(); scheduleBuild(); commit();
+      const data = JSON.parse(await f.text());
+      editor.editing = 'A';
+      replaceState(data, { reframe: true });
     } catch { toast('That file is not a Sculptural Form design.'); }
   };
   let resetArmed = 0;
@@ -572,19 +812,56 @@ function wire() {
     resetArmed = 0;
     $('reset').textContent = 'Reset';
     clearLocal();
-    state = defaults();
-    editor.editing = 'A'; editor.view = null; view.framed = false;
-    syncControls(); scheduleBuild(); commit();
+    editor.editing = 'A';
+    replaceState(defaults(), { reframe: true });
   };
   $('undo').onclick = undo;
   $('redo').onclick = redo;
+
+  // remote
+  $('remoteBtn').onclick = () => {
+    if (mode === 'remote') { leaveMode(); return; }
+    $('remoteMenu').hidden = !$('remoteMenu').hidden;
+    $('remoteHint').textContent = link.inClaude
+      ? 'Both devices need to be signed in to Claude and open this same page.'
+      : 'Both devices need an internet connection. The link is direct between them.';
+  };
+  $('startDisplay').onclick = () => startDisplay();
+  $('joinForm').onsubmit = e => { e.preventDefault(); startRemote($('joinCode').value); };
+  $('rcLeave').onclick = leaveMode;
+  $('dbExit').onclick = leaveMode;
+  $('dbFull').onclick = () => {
+    const el = document.documentElement;
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) { toast('Full screen is not available here. Use the browser’s own full-screen option.'); return; }
+    Promise.resolve(req.call(el)).catch(() => toast('Full screen was refused here. Use the browser’s own full-screen option.'));
+  };
+  document.querySelectorAll('[data-rview]').forEach(b => { b.onclick = () => { $('rcSway').checked = false; sendCmd('view', b.dataset.rview); }; });
+  $('rcBuild').onclick = () => sendCmd('build');
+  $('rcSway').onchange = e => sendCmd('sway', e.target.checked);
+  $('rcLight').oninput = e => { state.lightAngle = Number(e.target.value); $('lightAngle').value = state.lightAngle; pushToDisplay(); };
+  $('rcLight').onchange = () => commit();
+  $('rcVary').onclick = () => makeIdeas('mutate', $('rcThumbs'), 3);
+  $('rcRandom').onclick = () => makeIdeas('random', $('rcThumbs'), 3);
+  window.addEventListener('hashchange', routeHash);
+  for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, () => { if (mode === 'display') wake(); });
+  $('stage').addEventListener('click', () => {
+    // tap the display to bring the full badge back
+    if (mode === 'display') $('displayBadge').classList.remove('mini');
+  });
+
   window.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && tag !== 'input') {
+    const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !typing) {
       e.preventDefault();
       e.shiftKey ? redo() : undo();
-    } else if ((e.key === 'Delete' || e.key === 'Backspace') && activeTab === 'shape' && tag !== 'input') {
+    } else if ((e.key === 'Delete' || e.key === 'Backspace') && activeTab === 'shape' && !typing) {
       editor.deletePoint();
+    } else if (activeTab === 'arrange' && !typing && arranger.selected >= 0) {
+      const step = e.shiftKey ? 10 : 1;
+      const k = { ArrowLeft: [-step, 0, 0], ArrowRight: [step, 0, 0], ArrowUp: [0, step, 0], ArrowDown: [0, -step, 0], '[': [0, 0, e.shiftKey ? 15 : 1], ']': [0, 0, e.shiftKey ? -15 : -1] }[e.key];
+      if (k) { e.preventDefault(); arranger.nudge(...k); }
     }
   });
   window.addEventListener('resize', () => { if (activeTab === 'cut') updateCut(); });
@@ -593,6 +870,7 @@ function wire() {
 function updateInset() {
   const el = $('ideas');
   if (!el) return;
+  if (mode === 'display') { view.setInset(0); return; }
   view.setInset(el.hidden ? 0 : el.offsetHeight + 10, 62);
 }
 new ResizeObserver(updateInset).observe($('ideas'));
@@ -603,4 +881,5 @@ syncControls();
 build();
 commit();
 makeIdeas('mutate');
-window.__sf = { get state() { return state; }, get sculpt() { return sculpt; }, view, editor, setTab };
+routeHash();
+window.__sf = { get state() { return state; }, get sculpt() { return sculpt; }, get mode() { return mode; }, view, editor, arranger, setTab };

@@ -224,6 +224,108 @@ function buildPiece(s, outline, scale, k) {
   return toRegions(material);
 }
 
+// ------------------------------------------------------------ segmenting --
+//
+// Cut one blank into nested rings. Cut line 0 is the blank's outline; each
+// next cut line sits one band further in. Ring j is the material between cut
+// lines j and j + 1, so neighbouring rings share a cut (a `gap` > 0 leaves
+// that much clearance instead, e.g. for a router bit).
+//   style 'scaled': every cut line is the blank's outline scaled about the
+//     pivot, as large as fits one band inside the previous line. Rings keep
+//     the shape's character all the way in; the band is thinnest where the
+//     shape is tightest and wider elsewhere.
+//   style 'offset': every cut line is the previous one inset by exactly one
+//     band, so the band is even; shapes round off toward the centre.
+// The point deepest inside a shape (in Clipper units): shrink it until it
+// almost vanishes and take the centre of what is left. Scaling rings toward
+// this point keeps the bands as even as a scaled copy can.
+function deepestPoint(paths, band) {
+  let cur = paths, step = Math.max(0.5, band / 2);
+  for (let guard = 0; guard < 400; guard++) {
+    const next = offsetPaths(cur, -step);
+    if (!next.length || pathsArea(next) < 0.01) {
+      if (step > 0.05) { step /= 3; continue; }
+      break;
+    }
+    cur = next;
+  }
+  // centroid of the largest remaining piece
+  let best = null, bestA = -1;
+  for (const path of cur) {
+    const a = Math.abs(signedArea(fromPath(path)));
+    if (a > bestA) { bestA = a; best = path; }
+  }
+  if (!best) return [0, 0];
+  let sx = 0, sy = 0;
+  for (const q of best) { sx += q.X; sy += q.Y; }
+  return [sx / best.length, sy / best.length];
+}
+
+function segmentBlank(s, outline, k) {
+  const C = CL();
+  const [px, py] = s.pivot;
+  const poly = outline.map(([x, y]) => [(x - px) * k, (y - py) * k]);
+  let blank = C.Clipper.SimplifyPolygon(toPath(poly), C.PolyFillType.pftNonZero);
+  blank = C.Clipper.CleanPolygons(blank, 0.02 * SCALE);
+  const cuts = [blank];
+  const band = Math.max(0.5, s.band);
+  const minArea = band * band * 3;
+  const maxRings = Math.max(1, Math.round(s.layers));
+  let prev = blank, prevScale = 1, center = null;
+  // a solid centre piece counts toward the layer count
+  const ringTarget = s.keepCore ? maxRings - 1 : maxRings;
+  for (let i = 0; i < ringTarget; i++) {
+    let next = [];
+    if (s.segStyle === 'offset') {
+      next = offsetPaths(prev, -band);
+      if (s.tipRound > 0 && next.length) next = offsetPaths(offsetPaths(next, -s.tipRound), s.tipRound);
+    } else {
+      const room = offsetPaths(prev, -band);
+      if (room.length) {
+        if (!center) center = deepestPoint(blank, band);
+        const [cx, cy] = center;
+        const scaled = f => blank.map(path => path.map(q => ({ X: Math.round(cx + (q.X - cx) * f), Y: Math.round(cy + (q.Y - cy) * f) })));
+        let lo = 0, hi = prevScale;
+        if (fitsAt(scaled(0.02), 0, 0, room)) {
+          lo = 0.02;
+          for (let it = 0; it < 22; it++) {
+            const mid = (lo + hi) / 2;
+            if (fitsAt(scaled(mid), 0, 0, room)) lo = mid; else hi = mid;
+          }
+          next = scaled(lo);
+          prevScale = lo;
+        }
+      }
+    }
+    if (!next.length || pathsArea(next) < minArea) break;
+    cuts.push(next);
+    prev = next;
+  }
+  const g = Math.max(0, s.ringGap || 0) / 2;
+  const grow = (paths, d) => (d > 0 ? offsetPaths(paths, d) : paths);
+  const pieces = [];
+  for (let j = 0; j + 1 < cuts.length; j++) {
+    const outer = j === 0 ? cuts[0] : grow(cuts[j], -g);
+    const inner = grow(cuts[j + 1], g);
+    const mat = clip(outer, inner, C.ClipType.ctDifference, C.PolyFillType.pftNonZero);
+    if (pathsArea(mat) > 1) pieces.push(toRegions(mat));
+  }
+  const last = cuts[cuts.length - 1];
+  if (s.keepCore || cuts.length === 1) {
+    const core = cuts.length === 1 ? last : grow(last, -g);
+    if (core.length) pieces.push(toRegions(core));
+  }
+  // the lines to cut: shared lines once when there is no gap
+  let cutLines;
+  if (g === 0) {
+    cutLines = cuts.flatMap(paths => paths.map(fromPath));
+    cutLines.reverse(); // innermost first
+  } else {
+    cutLines = pieces.slice().reverse().flatMap(regions => regions.flatMap(r => [...r.holes, r.outer]));
+  }
+  return { pieces, cutLines: cutLines.map(ccw) };
+}
+
 function transformPoly(poly, angle, ox, oy) {
   const c = Math.cos(angle), sn = Math.sin(angle);
   return poly.map(([x, y]) => [x * c - y * sn + ox, x * sn + y * c + oy]);
@@ -239,21 +341,34 @@ export function transformRegions(regions, angle, ox, oy) {
 // Build every layer of the sculpture.
 // Returns { layers: [{ i, z, local, world, transform, overlapBelow }], k, bounds, stats }
 export function buildSculpture(s) {
-  const { a, b } = morphPair(s.shapeA, s.morph ? s.shapeB : null);
   const k = sizeFactor(s);
-  const xf = layerTransforms(s);
   const pivotMm = [s.pivot[0] * k, s.pivot[1] * k];
-  const layers = xf.map(tr => {
-    let outline = a;
-    if (b && tr.morph > 0) {
-      const m = tr.morph;
-      outline = a.map((p, j) => [p[0] + (b[j][0] - p[0]) * m, p[1] + (b[j][1] - p[1]) * m]);
-    }
-    const local = buildPiece(s, outline, tr.scale, k);
-    const ox = pivotMm[0] + tr.tx, oy = pivotMm[1] + tr.ty;
-    const world = transformRegions(local, tr.angle, ox, oy);
-    return { i: tr.i, transform: { ...tr, ox, oy }, local, world };
-  });
+  const arrange = s.arrange || {};
+  const place = (tr, local) => {
+    // hand arrangement on top of the generated placement
+    const [dx, dy, da] = arrange[tr.i] || [0, 0, 0];
+    const angle = tr.angle + (da * Math.PI) / 180;
+    const ox = pivotMm[0] + tr.tx + dx, oy = pivotMm[1] + tr.ty + dy;
+    return { i: tr.i, transform: { ...tr, angle, ox, oy }, local, world: transformRegions(local, angle, ox, oy) };
+  };
+  let layers, segment = null;
+  if (s.mode === 'segment') {
+    const seg = segmentBlank(s, outlineOf(s.shapeA), k);
+    const xf = layerTransforms({ ...s, layers: seg.pieces.length });
+    layers = seg.pieces.map((local, i) => place(xf[i], local));
+    segment = { cutLines: seg.cutLines };
+  } else {
+    const { a, b } = morphPair(s.shapeA, s.morph ? s.shapeB : null);
+    layers = layerTransforms(s).map(tr => {
+      let outline = a;
+      if (b && tr.morph > 0) {
+        const m = tr.morph;
+        outline = a.map((p, j) => [p[0] + (b[j][0] - p[0]) * m, p[1] + (b[j][1] - p[1]) * m]);
+      }
+      return place(tr, buildPiece(s, outline, tr.scale, k));
+    });
+  }
+  for (const L of layers) L.labelAt = labelPoint(L.world, Math.max(2, Math.min(6, s.band * 0.55)));
   // stacking order: by default layer 0 sits against the wall
   const order = layers.map((_, i) => i);
   if (s.reverseStack) order.reverse();
@@ -272,11 +387,12 @@ export function buildSculpture(s) {
   }
 
   let cutLength = 0, materialArea = 0;
+  if (segment) for (const c of segment.cutLines) cutLength += perimeter(c);
   for (const L of layers) {
     for (const r of L.local) {
-      cutLength += perimeter(r.outer);
+      if (!segment) cutLength += perimeter(r.outer);
       materialArea += Math.abs(signedArea(r.outer));
-      for (const h of r.holes) { cutLength += perimeter(h); materialArea -= Math.abs(signedArea(h)); }
+      for (const h of r.holes) { if (!segment) cutLength += perimeter(h); materialArea -= Math.abs(signedArea(h)); }
     }
   }
   const all = [];
@@ -284,7 +400,7 @@ export function buildSculpture(s) {
   const bounds = bbox(all.length ? all : [[[0, 0]]]);
   const depth = s.standoff + layers.length * s.thickness + Math.max(0, layers.length - 1) * s.gap;
   return {
-    layers, order, k, bounds, pivotMm,
+    layers, order, k, bounds, pivotMm, segment,
     stats: {
       count: layers.length, width: bounds.w, height: bounds.h, depth,
       minOverlap: order.length > 1 ? minOverlap : null, weak, cutLength, materialArea,

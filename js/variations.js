@@ -14,6 +14,7 @@ const r3 = v => Math.round(v * 1000) / 1000;
 // A variation of the current design. strength 0..1.
 export function mutate(state, strength, R = rng()) {
   const s = JSON.parse(JSON.stringify(state));
+  s.arrange = {};
   const j = (amt) => (R() * 2 - 1) * amt * strength;
   s.layers = clamp(Math.round(s.layers + j(6)), 3, 40);
   s.rotation = Math.round(clamp(s.rotation + j(80), -360, 360));
@@ -30,6 +31,7 @@ export function mutate(state, strength, R = rng()) {
     s.waveCycles = r3(clamp(s.waveCycles + j(1.5), 0.25, 4));
   }
   s.band = r3(clamp(s.band * Math.exp(j(0.4)), 2, 40));
+  if (s.mode === 'segment') { s.pivot = state.pivot.map(v => r3(clamp(v + j(0.12), -1, 1))); }
   // nudge the outline, but keep it recognisable
   s.shapeA = s.shapeA.map(([x, y]) => [r3(x + j(0.12)), r3(y + j(0.12))]);
   return s;
@@ -38,6 +40,7 @@ export function mutate(state, strength, R = rng()) {
 // A completely new random design.
 export function randomDesign(state, R = rng()) {
   const s = JSON.parse(JSON.stringify(state));
+  s.arrange = {};
   const ids = presetIds();
   const id = ids[Math.floor(R() * ids.length)];
   s.presetA = id;
@@ -52,9 +55,9 @@ export function randomDesign(state, R = rng()) {
   s.driftY = R() < 0.3 ? Math.round((R() * 2 - 1) * 120) : 0;
   s.waveAmp = R() < 0.2 ? Math.round((R() * 2 - 1) * 30) : 0;
   s.waveCycles = r3(0.5 + R() * 2);
-  s.band = r3(4 + R() * 10);
+  s.band = r3(s.mode === 'segment' ? 4 + R() * 6 : 4 + R() * 10);
   s.tipRound = r3(R() * 8);
-  if (R() < 0.25) {
+  if (s.mode !== 'segment' && R() < 0.25) {
     const idB = ids[Math.floor(R() * ids.length)];
     s.morph = true; s.presetB = idB; s.shapeB = PRESETS[idB].points.map(p => p.slice());
   } else s.morph = false;

@@ -23,37 +23,59 @@ function bestAngle(points) {
   return ang;
 }
 
-// Prepare every piece in its own frame with score lines and a label spot.
+// Turn a piece into its cutting frame: rotated to its tightest box, moved to
+// the origin. A piece is { regions, cuts, score, labels: [{ p, text }] }.
+function finishPiece(piece, a) {
+  const r = pts => rot(pts, a);
+  let p = mapPiece(piece, r);
+  const b = bbox(p.regions.map(g => g.outer));
+  p = mapPiece(p, pts => move(pts, -b.minX, -b.minY));
+  return { ...p, w: b.w, h: b.h };
+}
+
+const ringsOf = regions => regions.flatMap(r => [...r.holes, r.outer]);
+
+// Prepare every piece in its own frame with score lines and label spots.
 export function preparePieces(sculpt, opts) {
   const { layers, order } = sculpt;
+  const textH = Math.max(2, Math.min(6, opts.band * 0.55 || 6));
+  const scoreFor = zi => {
+    const L = layers[order[zi]];
+    const above = zi + 1 < order.length ? layers[order[zi + 1]] : null;
+    return opts.scoreLines ? scoreLinesFor(L, above) : [];
+  };
+  const labelFor = zi => {
+    if (!opts.numbers) return [];
+    const p = labelPoint(layers[order[zi]].local, textH);
+    return p ? [{ p, text: String(zi + 1) }] : [];
+  };
+  if (sculpt.segment) {
+    // every ring shares the blank's frame: cut them together, as one blank
+    const blank = { regions: [], cuts: sculpt.segment.cutLines, score: [], labels: [], textH, blank: true };
+    for (let zi = 0; zi < order.length; zi++) {
+      blank.regions.push(...layers[order[zi]].local);
+      blank.score.push(...scoreFor(zi));
+      blank.labels.push(...labelFor(zi));
+    }
+    return [finishPiece(blank, bestAngle(sculpt.segment.cutLines[0]))];
+  }
   const pieces = [];
   for (let zi = 0; zi < order.length; zi++) {
     const L = layers[order[zi]];
-    const above = zi + 1 < order.length ? layers[order[zi + 1]] : null;
-    const score = opts.scoreLines ? scoreLinesFor(L, above) : [];
-    const textH = Math.max(2, Math.min(6, opts.band * 0.55 || 6));
-    const label = opts.numbers ? labelPoint(L.local, textH) : null;
-    const outerPts = L.local.flatMap(r => r.outer);
-    const a = bestAngle(outerPts);
-    let regions = L.local.map(r => ({ outer: rot(r.outer, a), holes: r.holes.map(h => rot(h, a)) }));
-    let sc = score.map(p => rot(p, a));
-    let lb = label ? rot([label], a)[0] : null;
-    const b = bbox(regions.map(r => r.outer));
-    regions = regions.map(r => ({ outer: move(r.outer, -b.minX, -b.minY), holes: r.holes.map(h => move(h, -b.minX, -b.minY)) }));
-    sc = sc.map(p => move(p, -b.minX, -b.minY));
-    if (lb) lb = [lb[0] - b.minX, lb[1] - b.minY];
-    pieces.push({ layer: L.i, stackPos: zi + 1, regions, score: sc, label: lb, textH, w: b.w, h: b.h });
+    const piece = { layer: L.i, regions: L.local, cuts: ringsOf(L.local), score: scoreFor(zi), labels: labelFor(zi), textH };
+    pieces.push(finishPiece(piece, bestAngle(L.local.flatMap(r => r.outer))));
   }
   return pieces;
 }
 
-// Every geometric part of a placed piece, mapped through f.
-function mapPiece(p, f) {
+// Every geometric part of a piece, mapped through f.
+export function mapPiece(p, f) {
   return {
     ...p,
     regions: p.regions.map(r => ({ outer: f(r.outer), holes: r.holes.map(f) })),
+    cuts: p.cuts.map(f),
     score: p.score.map(f),
-    label: p.label ? f([p.label])[0] : null,
+    labels: p.labels.map(l => ({ ...l, p: f([l.p])[0] })),
   };
 }
 
@@ -72,6 +94,7 @@ function nestPieces(pieces, spacing) {
   const order = pieces.map((_, i) => i).sort((a, b) => pieces[b].w * pieces[b].h - pieces[a].w * pieces[a].h);
   const groups = [], containers = [];
   const addContainers = (part, group) => {
+    if (part.blank) return; // a segmented blank's holes are already filled by its own rings
     for (const r of part.regions) for (const h of r.holes) {
       for (const poly of insetPolys([h], spacing)) {
         const b = bbox([poly]);
@@ -161,6 +184,7 @@ export function layoutSheets(pieces, sheet) {
 // ------------------------------------------------------------------- SVG --
 
 const f2 = v => (Math.round(v * 100) / 100).toString();
+const escapeXml = t => String(t).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 
 function sheetSvgBody(sh, ox, oy, totalH, showSheet) {
   // y is flipped so the cut matches what you see in the editor
@@ -172,14 +196,11 @@ function sheetSvgBody(sh, ox, oy, totalH, showSheet) {
   if (showSheet) s += `<rect x="${f2(ox)}" y="${f2(flipY(H))}" width="${f2(sh.w)}" height="${f2(H)}" fill="none" stroke="#00a000" stroke-width="0.3" stroke-dasharray="4 3"/>\n`;
   let cuts = '', scores = '', labels = '';
   for (const it of sh.items) {
-    for (const r of it.regions) {
-      // inner holes first in the path order (good practice: cut insides before outsides)
-      for (const h of r.holes) cuts += P(h);
-      cuts += P(r.outer);
-    }
+    // cut lines are ordered inside first (holes before outlines)
+    for (const c of it.cuts) cuts += P(c);
     for (const l of it.score) scores += P(l, false);
-    if (it.label) {
-      labels += `<text x="${f2(it.label[0] + ox)}" y="${f2(flipY(it.label[1]))}" font-family="Arial, Helvetica, sans-serif" font-size="${f2(it.textH)}" text-anchor="middle" dominant-baseline="middle" fill="#000">${it.stackPos}</text>\n`;
+    for (const l of it.labels) {
+      labels += `<text x="${f2(l.p[0] + ox)}" y="${f2(flipY(l.p[1]))}" font-family="Arial, Helvetica, sans-serif" font-size="${f2(it.textH)}" text-anchor="middle" dominant-baseline="middle" fill="#000">${escapeXml(l.text)}</text>\n`;
     }
   }
   if (scores) s += `<g id="score" fill="none" stroke="#0000ff" stroke-width="0.1"><path d="${scores}"/></g>\n`;
@@ -230,15 +251,12 @@ export function sheetsToDxf(sheets) {
   for (const sh of sheets) {
     poly([[ox, 0], [ox + sh.w, 0], [ox + sh.w, sh.h], [ox, sh.h]], 'SHEET', true);
     for (const it of sh.items) {
-      for (const r of it.regions) {
-        for (const h of r.holes) poly(move(h, ox, 0), 'CUT', true);
-        poly(move(r.outer, ox, 0), 'CUT', true);
-      }
+      for (const c of it.cuts) poly(move(c, ox, 0), 'CUT', true);
       for (const l of it.score) poly(move(l, ox, 0), 'SCORE', false);
-      if (it.label) {
-        add('0', 'TEXT', '8', 'ENGRAVE', '10', f2(it.label[0] + ox), '20', f2(it.label[1]), '30', '0',
-          '40', f2(it.textH), '1', String(it.stackPos), '72', '1', '73', '2',
-          '11', f2(it.label[0] + ox), '21', f2(it.label[1]), '31', '0');
+      for (const l of it.labels) {
+        add('0', 'TEXT', '8', 'ENGRAVE', '10', f2(l.p[0] + ox), '20', f2(l.p[1]), '30', '0',
+          '40', f2(it.textH), '1', String(l.text), '72', '1', '73', '2',
+          '11', f2(l.p[0] + ox), '21', f2(l.p[1]), '31', '0');
       }
     }
     ox += sh.w + gap;

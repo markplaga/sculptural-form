@@ -26,15 +26,56 @@
         <button id="save" title="Download this design as a .form.json file">Save</button>
         <label class="button" title="Open a saved .form.json file">Open…<input id="open" type="file" accept=".json,application/json" hidden></label>
         <button id="reset" title="Start again from the default design">Reset</button>
+        <button id="remoteBtn" class="primary" title="Show the sculpture full screen on one device and control it from another">Remote…</button>
+        <label class="units" title="Units for every length">Units
+          <select id="units"><option value="in">inches</option><option value="mm">mm</option></select>
+        </label>
+      </div>
+      <div id="remoteMenu" class="remote-menu" hidden>
+        <p><strong>Use two devices.</strong> One shows the sculpture full screen; the other (say, your phone) changes the settings.</p>
+        <button id="startDisplay" class="primary">Show full screen on this device</button>
+        <form id="joinForm" class="join">
+          <label for="joinCode">Control a display: room code</label>
+          <span><input id="joinCode" maxlength="8" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. k7p2q"><button type="submit">Connect</button></span>
+        </form>
+        <p class="hint" id="remoteHint"></p>
       </div>
     </header>
+
+    <section id="remoteCard" class="remote-card" hidden>
+      <div class="remote-status"><span id="rcDot" class="dot"></span><span id="rcText">Connecting…</span><button id="rcLeave" class="link">Leave</button></div>
+      <div class="group wide">
+        <button data-rview="front">Front</button><button data-rview="angled">Angled</button><button data-rview="side">Side</button><button data-rview="low">Below</button>
+      </div>
+      <div class="bar">
+        <button id="rcBuild">Assemble</button>
+        <label class="check"><input id="rcSway" type="checkbox"> Sway</label>
+        <label class="inline">Light <input id="rcLight" type="range" min="5" max="85" step="1"></label>
+      </div>
+      <div class="bar">
+        <button id="rcVary">Vary this</button><button id="rcRandom">Surprise me</button>
+      </div>
+      <div id="rcThumbs" class="thumbs small"></div>
+    </section>
 
     <details open>
       <summary>Shape</summary>
       <div class="rows">
         <label class="row">Preset <select id="presetA"></select></label>
+        <label class="row">Layers from <select id="mode">
+          <option value="segment">Nested rings cut from one blank</option>
+          <option value="scale">Scaled copies</option>
+        </select></label>
+        <div id="segRows" class="sub-rows">
+          <label class="row">Ring shape <select id="segStyle">
+            <option value="offset">Even band (offset rings)</option>
+            <option value="scaled">Keep the shape (scaled rings, fewer fit in curls)</option>
+          </select></label>
+          <div id="segSliders"></div>
+          <label class="check"><input id="keepCore" type="checkbox"> Keep the centre as a solid piece</label>
+        </div>
         <div id="shapeRows"></div>
-        <label class="check"><input id="morph" type="checkbox"> Morph into a second shape</label>
+        <label class="check" id="morphCheck"><input id="morph" type="checkbox"> Morph into a second shape</label>
         <div id="morphRows" class="sub-rows">
           <label class="row">Second shape <select id="presetB"></select></label>
           <div id="morphSliders"></div>
@@ -53,6 +94,14 @@
       <summary>Material &amp; display</summary>
       <div class="rows">
         <label class="row">Material <select id="material"></select></label>
+        <label class="row">Stock <select id="stock">
+          <option value="">Custom thickness</option>
+          <option value="3.175">1/8 in (3.2 mm)</option>
+          <option value="4.7625">3/16 in (4.8 mm)</option>
+          <option value="6.35">1/4 in (6.4 mm)</option>
+          <option value="3">3 mm</option>
+          <option value="6">6 mm</option>
+        </select></label>
         <div class="colors">
           <label>Colour A <input id="colorA" type="color"></label>
           <label>Colour B <input id="colorB" type="color"></label>
@@ -79,6 +128,7 @@
     <nav class="tabs" role="tablist">
       <button role="tab" data-tab="view" class="active">Sculpture</button>
       <button role="tab" data-tab="shape">Shape</button>
+      <button role="tab" data-tab="arrange">Arrange</button>
       <button role="tab" data-tab="cut">Cut sheets</button>
     </nav>
 
@@ -108,6 +158,19 @@
         <div id="ideaThumbs" class="thumbs"></div>
       </div>
       <button id="showIdeas" class="show-ideas" hidden>Show ideas</button>
+      <div id="displayBadge" class="display-badge" hidden>
+        <canvas id="qr" width="168" height="168"></canvas>
+        <div>
+          <div class="badge-label">Control from your phone</div>
+          <div class="badge-code" id="badgeCode">-----</div>
+          <div class="badge-hint" id="badgeHint">Scan the code, or open Sculptural Form, tap Remote… and enter this code.</div>
+          <div class="badge-status"><span id="dbDot" class="dot"></span><span id="dbText">Starting…</span></div>
+          <div class="bar">
+            <button id="dbFull">Full screen</button>
+            <button id="dbExit">Exit</button>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section id="tab-shape" class="tab">
@@ -131,11 +194,27 @@
       <p class="editor-help">Drag points to reshape. Drag the pink pivot to change what the layers turn around. Double-click (double-tap) the curve to add a point, or a point to remove it.</p>
     </section>
 
+    <section id="tab-arrange" class="tab">
+      <div class="toolbar">
+        <button id="arSpread" title="Lay the pieces out side by side">Spread out</button>
+        <button id="arStack" title="Put every piece back where the stacking settings place it">Back to stack</button>
+        <span class="group">
+          <button id="arLeft" title="Turn the selected piece 15° anticlockwise" disabled>⟲ 15°</button>
+          <button id="arRight" title="Turn the selected piece 15° clockwise" disabled>⟳ 15°</button>
+        </span>
+        <button id="arReset" title="Put the selected piece back" disabled>Reset piece</button>
+        <button id="arFit">Fit</button>
+        <span id="arInfo" class="ar-info">Tap a piece to select it.</span>
+      </div>
+      <canvas id="arranger"></canvas>
+      <p class="editor-help">Drag a piece to move it. Drag its round handle to turn it (hold Shift to snap to 15°). Arrow keys nudge the selected piece; [ and ] turn it. Numbers show the stacking order: 1 is against the wall.</p>
+    </section>
+
     <section id="tab-cut" class="tab">
       <div class="toolbar">
-        <label class="inline">Sheet <input id="sheetW" type="number" min="50" max="3000" step="1"> × <input id="sheetH" type="number" min="50" max="3000" step="1"> mm</label>
-        <label class="inline">Margin <input id="sheetMargin" type="number" min="0" max="100" step="0.5"></label>
-        <label class="inline">Spacing <input id="sheetSpacing" type="number" min="0" max="100" step="0.5"></label>
+        <label class="inline">Sheet <input id="sheetW" type="number" min="0" step="any"> × <input id="sheetH" type="number" min="0" step="any"> <span class="u"></span></label>
+        <label class="inline">Margin <input id="sheetMargin" type="number" min="0" step="any"></label>
+        <label class="inline">Spacing <input id="sheetSpacing" type="number" min="0" step="any"></label>
         <label class="check" title="Cut smaller pieces from inside the holes of larger ones"><input id="sheetNest" type="checkbox"> Nest inside holes</label>
         <label class="check"><input id="sheetNumbers" type="checkbox"> Engrave layer numbers</label>
         <label class="check"><input id="sheetScore" type="checkbox"> Score glue guides</label>

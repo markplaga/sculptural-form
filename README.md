@@ -1,9 +1,11 @@
 # Sculptural Form
 
 A browser tool for exploring layered wall sculpture: take a shape that nests
-well (a paisley, a teardrop, a comma), cut it as a thin ring, then stack copies
-that grow and turn around a shared pivot. See the finished piece on the wall
-in wood or acrylic, then export cut sheets for the laser or CNC.
+well (a paisley, a teardrop, a comma), segment it into nested rings cut from
+one board, then stack and turn the rings around a shared pivot. Spread the
+rings out and arrange them by hand, see the finished piece on the wall in
+birch, other woods or acrylic, and export cut sheets for the laser or CNC.
+A phone can drive a full-screen display as a remote.
 
 ![the default paisley form](docs/screenshot.png)
 
@@ -26,11 +28,21 @@ modules there.) Three.js and Clipper are in `vendor/`, so it works offline.
    preset (paisley, teardrop, flame, curl, boomerang, comma, leaf, crescent,
    bean, heart, guitar pick, ellipse, soft square, wave), draw your own in the
    **Shape** tab, or import the first path of an SVG.
-2. **Piece**: the shape cut as a ring. *Band width* is how much material is
+2. **Layers from**:
+   - *Nested rings cut from one blank* (the default): the shape is cut into
+     concentric rings, each inside the next, so one board gives the whole
+     set with shared cut lines. *Even band* rings are offsets of each other
+     (the most rings fit); *Keep the shape* rings are scaled copies (fewer
+     fit inside curls). *Cut gap* leaves a kerf-sized gap between rings;
+     *Keep the centre* adds the solid core as the last piece. *Rings (up
+     to)* is a maximum: the panel says when fewer fit.
+   - *Scaled copies*: every layer is a separate copy of the shape, scaled
+     and optionally morphed (below).
+3. **Piece**: the shape cut as a ring. *Band width* is how much material is
    left; *Inner rounding* rounds the inside of the cut-out, which leaves more
    material at narrow tips, as in hand-finished pieces. A band of 0 gives a
    solid piece.
-3. **Stack**: *Layers* copies, from the first (against the wall) to the last.
+4. **Stack**: the layers, from the first (against the wall) to the last.
    Each one is turned around the **pivot** and scaled about it:
    - *Total turn*: how far the last layer is rotated from the first.
    - *Last layer size*: how big the last layer is compared with the first.
@@ -39,10 +51,34 @@ modules there.) Three.js and Clipper are in `vendor/`, so it works offline.
    - *Drift*: slides the layers sideways as the stack builds.
    - *Wave*: a back-and-forth swing added on top of the turn.
    - *Morph*: each layer blends a little further toward a second shape.
-4. **Material**: mahogany, birch, walnut, cherry or maple (with laser-burned
+5. **Material**: birch ply, mahogany, walnut, cherry or maple (with laser-burned
    edges), clear, frosted or tinted acrylic, an acrylic or painted colour
    gradient through the stack, or wood alternating with acrylic. *Thickness*,
-   *Spacer gap* and *Off the wall* set the depth.
+   *Spacer gap* and *Off the wall* set the depth; *Stock* picks a common
+   thickness (1/8 in birch by default).
+
+## Arranging by hand
+
+The **Arrange** tab shows the pieces from the front. Drag a piece to move it;
+drag its round handle to turn it (Shift snaps to 15°); arrow keys nudge the
+selected piece and `[` `]` turn it. *Spread out* lays every ring out side by
+side, like pieces on the bench; *Back to stack* clears your moves. Your
+arrangement shows in the 3D view and is saved with the design.
+
+## Remote: full screen on one device, controls on another
+
+1. On the device that shows the sculpture (a TV, laptop or tablet), tap
+   **Remote…** and **Show full screen on this device**. It shows a code
+   and a QR code; *Full screen* hides the browser chrome.
+2. On your phone, scan the QR code, or open Sculptural Form, tap
+   **Remote…** and enter the code.
+3. The phone becomes the control panel: every slider, preset and material
+   change, plus views, light, sway, *Assemble*, and variation thumbnails,
+   shows on the display straight away. The display's design is loaded onto
+   the phone when it connects.
+
+Outside Claude the devices connect peer-to-peer with PeerJS (its public
+signalling server and TURN relay), so both need internet access. In the Claude artifact they use a shared room instead.
 
 ## Exploring
 
@@ -88,7 +124,8 @@ below it, so it would need a spacer or a pin.
 
 ## Notes
 
-- Units are millimetres throughout.
+- **Units**: inches or millimetres (top of the panel). Designs and files are
+  stored in mm; SVG and DXF are written in mm.
 - Pieces scale, but the band width stays the same in every layer, as it
   does when you cut from one stock thickness.
 - Engraved numbers are SVG/DXF text; some laser software wants text turned
@@ -99,10 +136,12 @@ below it, so it would need a spacer or a pin.
 | File | Purpose |
 | --- | --- |
 | `js/presets.js` | Preset shapes, control-point reduction, SVG normalizing |
-| `js/geometry.js` | Splines, morphing, layer transforms, ring cut-outs and overlap checks (Clipper), score lines, nesting tests |
+| `js/geometry.js` | Splines, nested-ring segmenting, morphing, layer transforms, ring cut-outs and overlap checks (Clipper), score lines, nesting tests |
 | `js/scene3d.js` | Three.js wall scene, wood and acrylic materials, views, assembly animation |
 | `js/editor2d.js` | The shape editor canvas |
 | `js/export.js` | Nesting, sheet layout, SVG / DXF / STL export |
 | `js/variations.js` | Variations, random designs, thumbnails |
 | `js/settings.js` | Defaults, save / load |
-| `js/main.js` | UI wiring, undo / redo |
+| `js/arrange2d.js` | The Arrange canvas: drag, turn, spread out |
+| `js/link.js` | Display / remote pairing (PeerJS, or a Claude room), QR codes |
+| `js/main.js` | UI wiring, units, undo / redo, display and remote modes |
