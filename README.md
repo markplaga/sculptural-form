@@ -46,6 +46,8 @@ modules there.) Three.js and Clipper are in `vendor/`, so it works offline.
 4. **Stack**: the layers, from the first (against the wall) to the last.
    Each one is turned around the **pivot** and scaled about it:
    - *Total turn*: how far the last layer is rotated from the first.
+   - *Hang angle*: turns the whole piece on the wall (the cut sheets
+     don't change).
    - *Last layer size*: how big the last layer is compared with the first.
    - *Turn timing* / *Size timing*: 1 spreads the change evenly. Below 1 the
      change happens early in the stack, above 1 it happens late.

@@ -344,11 +344,14 @@ export function buildSculpture(s) {
   const k = sizeFactor(s);
   const pivotMm = [s.pivot[0] * k, s.pivot[1] * k];
   const arrange = s.arrange || {};
+  const hang = ((s.hangAngle || 0) * Math.PI) / 180, ch = Math.cos(hang), sh = Math.sin(hang);
   const place = (tr, local) => {
     // hand arrangement on top of the generated placement
+    // the hang angle turns the whole generated piece about the pivot;
+    // hand arrangement is on top of that, in wall coordinates
     const [dx, dy, da] = arrange[tr.i] || [0, 0, 0];
-    const angle = tr.angle + (da * Math.PI) / 180;
-    const ox = pivotMm[0] + tr.tx + dx, oy = pivotMm[1] + tr.ty + dy;
+    const angle = tr.angle + hang + (da * Math.PI) / 180;
+    const ox = pivotMm[0] + tr.tx * ch - tr.ty * sh + dx, oy = pivotMm[1] + tr.tx * sh + tr.ty * ch + dy;
     return { i: tr.i, transform: { ...tr, angle, ox, oy }, local, world: transformRegions(local, angle, ox, oy) };
   };
   let layers, segment = null;

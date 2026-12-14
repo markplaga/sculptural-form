@@ -28,6 +28,7 @@ export function defaults() {
     tipRound: 5,
     layers: 9,
     rotation: -95,
+    hangAngle: 0,
     rotBias: 1,
     scaleEnd: 1.75,
     scaleBias: 1,

@@ -47,6 +47,7 @@ const SLIDERS = {
   stackRows: [
     ['layers', 'Layers', 1, 60, 1, ''],
     ['rotation', 'Total turn', -720, 720, 1, '°'],
+    ['hangAngle', 'Hang angle', -180, 180, 1, '°', 'Turns the whole piece on the wall. The cut sheets stay the same.'],
     ['rotBias', 'Turn timing', 0.25, 4, 0.05, '', 'Below 1: big turns first, then settling. Above 1: slow start, fast finish.'],
     ['scaleEnd', 'Last layer size', 0.2, 4, 0.01, '×'],
     ['scaleBias', 'Size timing', 0.25, 4, 0.05, ''],
