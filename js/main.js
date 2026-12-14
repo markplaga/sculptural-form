@@ -576,6 +576,7 @@ function leaveMode() {
   document.body.classList.remove('display', 'remote', 'idle', 'clean');
   $('cleanHint').hidden = true;
   view.frameScale = 0;
+  view.keepFramed = false;
   $('displayBadge').hidden = true;
   $('remoteCard').hidden = true;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -594,7 +595,8 @@ async function startDisplay() {
   try { sessionStorage.setItem('sf-display-code', displayCode); } catch { /* ignore */ }
   if (location.hash !== '#display') history.replaceState(null, '', '#display');
   document.body.classList.add('display');
-  view.frameScale = 0.95; // fill more of a TV
+  view.frameScale = 0.8; // fill more of a TV
+  view.keepFramed = true;
   $('remoteMenu').hidden = true;
   setTab('view');
   $('displayBadge').hidden = false;

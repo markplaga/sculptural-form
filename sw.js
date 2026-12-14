@@ -19,8 +19,8 @@
 //   them, so an update loses none of them.
 // - Adding a JS file? Add it to SHELL and SHELL_PATHS below;
 //   tools/bump-version.sh refuses to release if one is missing.
-const RELEASE = '1.0.0-20261214-1';
-const DISPLAY_VERSION = '1.0.0';
+const RELEASE = '1.0.1-20261214-1';
+const DISPLAY_VERSION = '1.0.1';
 const NAMESPACE = 'pwa::markplaga/sculptural-form::';
 const CACHE = NAMESPACE + RELEASE;
 const SHELL = [

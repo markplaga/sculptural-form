@@ -179,6 +179,8 @@ export class SculptureView {
     this.controls.minPolarAngle = 0.15;
     this.controls.maxPolarAngle = Math.PI - 0.15;
     this.controls.addEventListener('change', () => { this.dirty = true; });
+    // once the visitor moves the camera, stop re-framing it for them
+    this.controls.addEventListener('start', () => { this.autoFrame = false; });
 
     this.woodTex = woodTexture();
     this.plasterTex = plasterTexture();
@@ -230,6 +232,8 @@ export class SculptureView {
     if (top || bottom) this.camera.setViewOffset(w, h + Math.abs(bottom - top), 0, Math.max(0, bottom - top), w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
+    // keep the piece framed when the screen turns or resizes
+    if (this.autoFrame && this.lastView && this.bounds) this.setView(this.lastView, true);
     this.dirty = true;
   }
 
@@ -252,6 +256,8 @@ export class SculptureView {
     this.bounds = bounds;
     this.placeLight();
     if (!this.framed) { this.setView('angled'); this.framed = true; }
+    // a display keeps the piece filling the screen as it changes size
+    else if (this.keepFramed && this.autoFrame && this.lastView) this.setView(this.lastView, true);
     this.dirty = true;
   }
 
@@ -278,9 +284,11 @@ export class SculptureView {
 
   setLightAngle(deg) { this.lightAngle = deg; this.placeLight(); }
 
-  setView(kind) {
+  setView(kind, auto = false) {
     const b = this.bounds;
     if (!b) return;
+    this.lastView = kind;
+    if (!auto) this.autoFrame = true;
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = b.depth / 2;
     const size = Math.max(b.maxX - b.minX, (b.maxY - b.minY) * this.camera.aspect) ;
     const dist = (size / 2) / Math.tan((this.camera.fov * Math.PI) / 360) / Math.min(1, this.camera.aspect) * (this.frameScale || 1.25) + 50;

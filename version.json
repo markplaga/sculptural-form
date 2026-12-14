@@ -1,1 +1,1 @@
-{"release": "1.0.0-20261214-1", "version": "1.0.0", "date": "2026-12-14", "notes": "First installable release: works offline, offers updates."}
+{"release": "1.0.1-20261214-1", "version": "1.0.1", "date": "2026-12-14", "notes": "Display fills the whole screen (also under a phone's notch) and keeps the piece framed when the screen turns; smaller code box on phones."}
