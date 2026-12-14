@@ -630,6 +630,7 @@ function runCommand(c, v) {
   if (c === 'clean') { setClean(!!v); return; }
   if (c === 'gallery') { if (v) openGallery(); else closeGallery(); return; }
   if (c === 'gstep') { if (!galleryOpen()) openGallery(); gallery.step(v < 0 ? -1 : 1); return; }
+  if (c === 'gzoom') { if (!galleryOpen()) openGallery(); gallery.zoomStep(v > 0 ? 1 : v < 0 ? -1 : 0); return; }
   if (c === 'gtour') { if (!galleryOpen()) openGallery(); gallery.setTour(!!v); return; }
   if (c === 'gadd') { const r = addToGallery(state); if (r && galleryOpen()) { galleryItems = loadGallery(); persistGallery(true); } return; }
   if (['view', 'build', 'sway'].includes(c)) closeGallery();
@@ -750,6 +751,7 @@ function ensureGallery() {
   gallery = new Gallery($('gallery'), {
     onCard: galleryCard,
     onTour: on => { $('gTour').checked = on; },
+    onZoom: z => { $('gZoomReset').textContent = `${Math.round(z * 100)}%`; },
   });
   fillSelect($('gWall'), WALL_COLOURS.map(([c, n]) => [c, n]));
   $('gWall').value = gallery.wallColour;
@@ -866,6 +868,12 @@ function wireGallery() {
   $('gPrev').onclick = () => gallery.step(-1);
   $('gNext').onclick = () => gallery.step(1);
   $('gTour').onchange = e => gallery.setTour(e.target.checked);
+  $('gZoomIn').onclick = () => gallery.zoomStep(1);
+  $('gZoomOut').onclick = () => gallery.zoomStep(-1);
+  $('gZoomReset').onclick = () => gallery.zoomStep(0);
+  $('rcZoomIn').onclick = () => sendCmd('gzoom', 1);
+  $('rcZoomOut').onclick = () => sendCmd('gzoom', -1);
+  $('rcZoomReset').onclick = () => sendCmd('gzoom', 0);
   $('gWall').onchange = e => gallery.setWallColour(e.target.value);
   $('gList').onclick = () => { const d = $('gDrawer'); d.hidden = !d.hidden; if (!d.hidden) renderGalleryList(); };
   $('gDrawerClose').onclick = () => { $('gDrawer').hidden = true; };

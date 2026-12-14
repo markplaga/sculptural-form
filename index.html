@@ -65,6 +65,12 @@
         <label class="check"><input id="rcGTour" type="checkbox"> Tour</label>
       </div>
       <div class="bar">
+        <span class="lbl">Zoom</span>
+        <button id="rcZoomOut" aria-label="Zoom out on the display">−</button>
+        <button id="rcZoomReset">Normal</button>
+        <button id="rcZoomIn" aria-label="Zoom in on the display">+</button>
+      </div>
+      <div class="bar">
         <label class="check"><input id="rcClean" type="checkbox"> Hide everything on the display</label>
         <button id="rcAddGallery">Add to gallery</button>
       </div>
@@ -247,6 +253,9 @@
     <span class="g-spacer"></span>
     <button id="gPrev" title="Previous piece ([)" aria-label="Previous piece">◀</button>
     <button id="gNext" title="Next piece (])" aria-label="Next piece">▶</button>
+    <span class="g-zoom" role="group" aria-label="Zoom">
+      <button id="gZoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button><button id="gZoomReset" title="Normal view (0)" aria-label="Reset zoom">100%</button><button id="gZoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    </span>
     <label class="check" title="Walk from piece to piece on its own"><input id="gTour" type="checkbox"> Tour</label>
     <label class="inline">Walls <select id="gWall"></select></label>
     <button id="gList">Pieces</button>

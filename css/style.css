@@ -225,3 +225,9 @@ body.clean .gallery .g-help, body.clean .gallery .g-drawer, body.clean #toast { 
 .clean-hint { position: fixed; right: 16px; bottom: 16px; z-index: 80; border-radius: 999px; padding: 8px 14px;
   background: rgba(251, 250, 247, 0.9); box-shadow: 0 4px 16px rgba(0,0,0,.2); transition: opacity .5s; }
 body.idle .clean-hint { opacity: 0; pointer-events: none; }
+.g-zoom { display: inline-flex; }
+.g-zoom button { border-radius: 0; margin-left: -1px; min-width: 36px; }
+.g-zoom button:first-child { border-radius: 6px 0 0 6px; }
+.g-zoom button:last-child { border-radius: 0 6px 6px 0; }
+#rcZoomOut, #rcZoomIn { min-width: 52px; font-size: 20px; }
+.remote-card .bar .lbl { font-size: 14px; color: var(--muted); margin-right: 2px; }

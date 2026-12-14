@@ -198,6 +198,7 @@ export class Gallery {
     this.tour = false;
     this.tourNext = 0;
     this.cur = -1;
+    this.zoom = 1;
     this.dirty = true;
     this.open = false;
     this.lastT = 0;
@@ -703,7 +704,10 @@ export class Gallery {
       if (e.type === 'keydown') {
         if (['w', 'a', 's', 'd', 'q', 'e', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
           if (!e.metaKey && !e.ctrlKey) { this.keys.add(k); e.preventDefault(); }
-        } else if (k === 'n' || k === ']') this.step(1);
+        } else if (k === '+' || k === '=') this.zoomStep(1);
+        else if (k === '-' || k === '_') this.zoomStep(-1);
+        else if (k === '0') this.zoomStep(0);
+        else if (k === 'n' || k === ']') this.step(1);
         else if (k === 'p' || k === '[') this.step(-1);
       } else this.keys.delete(k);
     };
@@ -782,6 +786,28 @@ export class Gallery {
   }
 
   pieceById(id) { return this.pieces.find(p => p.item.id === id); }
+
+  // Zoom crops the view tighter or wider (a longer or shorter lens), so the
+  // visitor stays put and the piece stays centred. 1 = normal.
+  setZoom(z) {
+    this.zoom = clamp(z, 0.75, 5);
+    const base = 58 * Math.PI / 180;
+    this.camera.fov = (2 * Math.atan(Math.tan(base / 2) / this.zoom) * 180) / Math.PI;
+    this.camera.updateProjectionMatrix();
+    // centre the piece being looked at, if there is one
+    const p = this.orbitP || this.cardPiece;
+    if (p && !this.orbitP && !this.anim) {
+      const look = p.center.clone().sub(this.pos);
+      this.yaw = Math.atan2(-look.x, -look.z);
+      this.pitch = Math.atan2(look.y, Math.hypot(look.x, look.z));
+      this.applyCamera();
+    }
+    this.dirty = true;
+    if (this.hooks.onZoom) this.hooks.onZoom(this.zoom);
+    return this.zoom;
+  }
+
+  zoomStep(dir) { return dir === 0 ? this.setZoom(1) : this.setZoom((this.zoom || 1) * (dir > 0 ? 1.25 : 0.8)); }
 }
 
 export function thumbFor(canvas, item) {

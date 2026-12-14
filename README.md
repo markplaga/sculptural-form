@@ -85,6 +85,9 @@ the address). Six example pieces are there to start; remove them from the
   layering and the shadows on the wall.
 - **Pieces**: rename pieces, choose *On a wall* or *On a stand* (a plinth in
   the middle of the room), open one in the studio, or remove it.
+- **Zoom**: − / + in the toolbar (or the − and + keys, 0 to reset) crop the
+  view tighter or wider without moving you; the zoom carries on to the next
+  piece. The phone remote has the same buttons.
 - **Walls**: gallery white, warm grey, sage, deep blue or charcoal.
 
 Each piece has its own spotlight and a placard with its name, material and
