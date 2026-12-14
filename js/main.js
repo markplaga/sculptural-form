@@ -262,6 +262,18 @@ function scheduleBuild() {
   });
 }
 
+// Say plainly which end of the stack the checkbox puts against the wall.
+function updateReverseLabel() {
+  const el = $('reverseLabel');
+  if (!el) return;
+  const word = state.mode === 'segment' ? 'ring' : 'layer';
+  let small;
+  if (state.mode === 'segment') small = true; // rings shrink toward the front
+  else if (Math.abs(state.scaleEnd - 1) < 0.005) { el.textContent = 'Flip the stack (last layer against the wall)'; return; }
+  else small = state.scaleEnd < 1; // layers shrink as they stack, so flipping puts the smallest at the wall
+  el.textContent = small ? `Smallest ${word} against the wall (biggest at the front)` : `Biggest ${word} against the wall (smallest at the front)`;
+}
+
 function build() {
   try {
     sculpt = buildSculpture(state);
@@ -276,6 +288,7 @@ function build() {
   if (activeTab === 'shape') editor.draw();
   if (activeTab === 'arrange') arranger.draw();
   updateInfo();
+  updateReverseLabel();
   if (activeTab === 'cut') updateCut();
   else cutDirty = true;
 }
