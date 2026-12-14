@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sculptural Form</title>
+  <meta name="theme-color" content="#8fa9a8">
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/clipper.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <header>
+      <h1>Sculptural Form</h1>
+      <p class="sub">Nest a shape, stack it, turn it, and see the finished piece before you cut.</p>
+      <input id="designName" class="name" type="text" aria-label="Design name" spellcheck="false">
+      <div class="bar">
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button id="save" title="Download this design as a .form.json file">Save</button>
+        <label class="button" title="Open a saved .form.json file">Open…<input id="open" type="file" accept=".json,application/json" hidden></label>
+        <button id="reset" title="Start again from the default design">Reset</button>
+      </div>
+    </header>
+
+    <details open>
+      <summary>Shape</summary>
+      <div class="rows">
+        <label class="row">Preset <select id="presetA"></select></label>
+        <div id="shapeRows"></div>
+        <label class="check"><input id="morph" type="checkbox"> Morph into a second shape</label>
+        <div id="morphRows" class="sub-rows">
+          <label class="row">Second shape <select id="presetB"></select></label>
+          <div id="morphSliders"></div>
+          <p class="hint">Edit the second shape in the Shape tab (choose “Shape B”).</p>
+        </div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Stacking &amp; rotation</summary>
+      <div id="stackRows" class="rows"></div>
+      <label class="check"><input id="reverseStack" type="checkbox"> Last layer against the wall</label>
+    </details>
+
+    <details open>
+      <summary>Material &amp; display</summary>
+      <div class="rows">
+        <label class="row">Material <select id="material"></select></label>
+        <div class="colors">
+          <label>Colour A <input id="colorA" type="color"></label>
+          <label>Colour B <input id="colorB" type="color"></label>
+          <label>Wall <input id="wallColor" type="color"></label>
+        </div>
+        <label class="check"><input id="burnEdges" type="checkbox"> Laser-burned edges (wood)</label>
+        <div id="materialRows"></div>
+        <label class="check"><input id="mirror" type="checkbox"> Show a mirrored pair</label>
+        <div id="mirrorRows"></div>
+      </div>
+    </details>
+
+    <details open>
+      <summary>Numbers</summary>
+      <dl id="info" class="info"></dl>
+    </details>
+
+    <footer>
+      <p class="hint">Your design is kept in this browser automatically. Units are millimetres.</p>
+    </footer>
+  </aside>
+
+  <main id="stage">
+    <nav class="tabs" role="tablist">
+      <button role="tab" data-tab="view" class="active">Sculpture</button>
+      <button role="tab" data-tab="shape">Shape</button>
+      <button role="tab" data-tab="cut">Cut sheets</button>
+    </nav>
+
+    <section id="tab-view" class="tab active">
+      <div id="view3d"></div>
+      <div class="toolbar top">
+        <span class="group">
+          <button data-view="front">Front</button>
+          <button data-view="angled">Angled</button>
+          <button data-view="side">Side</button>
+          <button data-view="low">Below</button>
+        </span>
+        <button id="build" title="Watch the layers go on one by one">Assemble</button>
+        <label class="check"><input id="sway" type="checkbox"> Sway</label>
+        <label class="inline">Light <input id="lightAngle" type="range" min="5" max="85" step="1"></label>
+        <button id="snapshot" title="Download a PNG of this view">Photo</button>
+        <button id="stl" title="Download the assembled sculpture as an STL mesh">STL</button>
+      </div>
+      <div id="ideas" class="ideas">
+        <div class="ideas-head">
+          <strong>Ideas</strong>
+          <button id="moreIdeas" title="New variations of the current design">Vary this</button>
+          <label class="inline">How far <input id="ideaStrength" type="range" min="0.1" max="1" step="0.05" value="0.45"></label>
+          <button id="randomIdeas" title="Completely new random designs">Surprise me</button>
+          <button id="hideIdeas" class="link" title="Hide the ideas strip">Hide</button>
+        </div>
+        <div id="ideaThumbs" class="thumbs"></div>
+      </div>
+      <button id="showIdeas" class="show-ideas" hidden>Show ideas</button>
+    </section>
+
+    <section id="tab-shape" class="tab">
+      <div class="toolbar">
+        <span class="group" id="editWhich">
+          <button data-edit="A" class="active">Shape A</button>
+          <button data-edit="B">Shape B</button>
+        </span>
+        <button id="flipH" title="Mirror left to right">Flip ↔</button>
+        <button id="flipV" title="Mirror top to bottom">Flip ↕</button>
+        <button id="rot90" title="Rotate 90°">Rotate 90°</button>
+        <button id="smooth" title="Even out bumps">Smooth</button>
+        <button id="morePts" title="Double the number of points">More points</button>
+        <button id="fewerPts" title="Halve the number of points">Fewer points</button>
+        <button id="delPt" title="Delete the selected point" disabled>Delete point</button>
+        <button id="copyAB" title="Copy the shape you're editing into the other slot">Copy to other</button>
+        <label class="button" title="Use the first path in an SVG file as the shape">Import SVG…<input id="importSvg" type="file" accept=".svg,image/svg+xml" hidden></label>
+        <label class="check"><input id="showStack" type="checkbox" checked> Show stack</label>
+      </div>
+      <canvas id="editor"></canvas>
+      <p class="editor-help">Drag points to reshape. Drag the pink pivot to change what the layers turn around. Double-click (double-tap) the curve to add a point, or a point to remove it.</p>
+    </section>
+
+    <section id="tab-cut" class="tab">
+      <div class="toolbar">
+        <label class="inline">Sheet <input id="sheetW" type="number" min="50" max="3000" step="1"> × <input id="sheetH" type="number" min="50" max="3000" step="1"> mm</label>
+        <label class="inline">Margin <input id="sheetMargin" type="number" min="0" max="100" step="0.5"></label>
+        <label class="inline">Spacing <input id="sheetSpacing" type="number" min="0" max="100" step="0.5"></label>
+        <label class="check" title="Cut smaller pieces from inside the holes of larger ones"><input id="sheetNest" type="checkbox"> Nest inside holes</label>
+        <label class="check"><input id="sheetNumbers" type="checkbox"> Engrave layer numbers</label>
+        <label class="check"><input id="sheetScore" type="checkbox"> Score glue guides</label>
+        <button id="dlSvg">Download SVG</button>
+        <button id="dlDxf">Download DXF</button>
+      </div>
+      <p id="cutSummary" class="cut-summary"></p>
+      <div id="sheets" class="sheets"></div>
+    </section>
+  </main>
+</div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
