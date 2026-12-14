@@ -286,8 +286,25 @@ export function meshesToStl(THREE, root) {
   return buf;
 }
 
-export function download(name, data, type) {
+// Inside the Claude artifact viewer pages cannot download directly; they ask
+// the viewer through the `downloads` capability. Anywhere else (a local
+// server, GitHub Pages) a normal browser download is used.
+const inClaude = typeof window !== 'undefined' && window.claude && typeof window.claude.use === 'function';
+let capPromise = null;
+function downloadsCap() {
+  if (!capPromise) capPromise = inClaude ? Promise.resolve(window.claude.use('downloads')).catch(() => null) : Promise.resolve(null);
+  return capPromise;
+}
+if (inClaude) downloadsCap();
+
+// Resolves when saved; rejects with { code, message } otherwise.
+export async function download(name, data, type) {
   const blob = data instanceof Blob ? data : new Blob([data], { type });
+  if (inClaude) {
+    const cap = await downloadsCap();
+    if (!cap) throw { code: 'unavailable', message: 'Saving files is not available in this view.' };
+    return cap.save({ filename: name, data: blob });
+  }
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

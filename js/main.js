@@ -242,7 +242,7 @@ function updateCut() {
     const b = document.createElement('button');
     b.textContent = 'SVG';
     b.title = 'Download just this sheet';
-    b.onclick = () => download(`${fileBase()}-sheet-${si + 1}.svg`, sheetToSvg(sh), 'image/svg+xml');
+    b.onclick = () => save(`${fileBase()}-sheet-${si + 1}.svg`, sheetToSvg(sh), 'image/svg+xml');
     head.appendChild(b);
     card.appendChild(head);
     const cv = document.createElement('canvas');
@@ -308,6 +308,30 @@ function drawSheet(cv, sh, scale) {
       g.restore();
     }
   }
+}
+
+function toast(msg) {
+  let el = document.getElementById('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+  el.textContent = msg;
+  el.classList.add('on');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => el.classList.remove('on'), 4500);
+}
+
+const SAVE_ERRORS = {
+  rejected_extension: 'This viewer cannot save that file type. Download the SVG instead, or run Sculptural Form from its folder to get DXF files.',
+  extension_not_enabled: 'This viewer cannot save that file type.',
+  declined: null,
+  rate_limited: 'A save is already waiting for you to confirm.',
+  host_unavailable: 'This app cannot save files. Open the page in a browser or on a computer.',
+};
+function save(name, data, type) {
+  return download(name, data, type).catch(e => {
+    const code = e && e.code;
+    const msg = code in SAVE_ERRORS ? SAVE_ERRORS[code] : 'Could not save the file here.';
+    if (msg) toast(msg);
+  });
 }
 
 function fileBase() {
@@ -381,7 +405,7 @@ async function importSvg(file) {
   const text = await file.text();
   const doc = new DOMParser().parseFromString(text, 'image/svg+xml');
   const el = doc.querySelector('path, polygon, ellipse, circle, rect, polyline');
-  if (!el) { alert('No path found in that SVG.'); return; }
+  if (!el) { toast('No path found in that SVG.'); return; }
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden';
@@ -409,7 +433,7 @@ async function importSvg(file) {
     editor.view = null;
     syncControls(); scheduleBuild(); commit();
   } catch (e) {
-    alert('Could not read a shape from that SVG.');
+    toast('Could not read a shape from that SVG.');
     console.error(e);
   } finally {
     svg.remove();
@@ -477,10 +501,9 @@ function wire() {
   $('lightAngle').onchange = () => commit();
   $('snapshot').onclick = () => {
     const url = view.snapshot(2);
-    const a = document.createElement('a');
-    a.href = url; a.download = `${fileBase()}.png`; a.click();
+    fetch(url).then(r => r.blob()).then(blob => save(`${fileBase()}.png`, blob, 'image/png'));
   };
-  $('stl').onclick = () => download(`${fileBase()}.stl`, meshesToStl(THREE, view.root), 'model/stl');
+  $('stl').onclick = () => save(`${fileBase()}.stl`, meshesToStl(THREE, view.root), 'model/stl');
 
   // ideas
   $('moreIdeas').onclick = () => makeIdeas('mutate');
@@ -522,11 +545,11 @@ function wire() {
   $('sheetNest').onchange = e => { state.sheet.nest = e.target.checked; updateCut(); commit(); };
   $('sheetNumbers').onchange = e => { state.sheet.numbers = e.target.checked; updateCut(); commit(); };
   $('sheetScore').onchange = e => { state.sheet.scoreLines = e.target.checked; updateCut(); commit(); };
-  $('dlSvg').onclick = () => { if (!lastSheets) updateCut(); download(`${fileBase()}-cut.svg`, sheetsToSvg(lastSheets), 'image/svg+xml'); };
-  $('dlDxf').onclick = () => { if (!lastSheets) updateCut(); download(`${fileBase()}-cut.dxf`, sheetsToDxf(lastSheets), 'application/dxf'); };
+  $('dlSvg').onclick = () => { if (!lastSheets) updateCut(); save(`${fileBase()}-cut.svg`, sheetsToSvg(lastSheets), 'image/svg+xml'); };
+  $('dlDxf').onclick = () => { if (!lastSheets) updateCut(); save(`${fileBase()}-cut.dxf`, sheetsToDxf(lastSheets), 'application/dxf'); };
 
   // file
-  $('save').onclick = () => download(`${fileBase()}.form.json`, JSON.stringify(state, null, 2), 'application/json');
+  $('save').onclick = () => save(`${fileBase()}.form.json`, JSON.stringify(state, null, 2), 'application/json');
   $('open').onchange = async e => {
     const f = e.target.files[0];
     e.target.value = '';
@@ -535,10 +558,19 @@ function wire() {
       state = sanitize(JSON.parse(await f.text()));
       editor.editing = 'A'; editor.view = null; view.framed = false;
       syncControls(); scheduleBuild(); commit();
-    } catch { alert('That file is not a Sculptural Form design.'); }
+    } catch { toast('That file is not a Sculptural Form design.'); }
   };
+  let resetArmed = 0;
   $('reset').onclick = () => {
-    if (!confirm('Start again from the default design? (Undo can bring this one back.)')) return;
+    // two clicks instead of confirm(), which embedded viewers block
+    if (Date.now() - resetArmed > 4000) {
+      resetArmed = Date.now();
+      $('reset').textContent = 'Sure? Click again';
+      setTimeout(() => { $('reset').textContent = 'Reset'; }, 4000);
+      return;
+    }
+    resetArmed = 0;
+    $('reset').textContent = 'Reset';
     clearLocal();
     state = defaults();
     editor.editing = 'A'; editor.view = null; view.framed = false;
