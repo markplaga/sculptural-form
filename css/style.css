@@ -215,3 +215,13 @@ body.display.idle .display-badge.mini { opacity: 0; }
   border-radius: 12px; padding: 16px 22px; text-align: center; max-width: 340px; }
 .g-empty p { margin: 4px 0; }
 body.in-gallery { overflow: hidden; }
+
+/* clean screen for a TV: nothing but the sculpture */
+.g-top, .g-card, .g-stick { transition: opacity .5s; }
+body.idle .gallery .g-top, body.idle .gallery .g-card, body.idle .gallery .g-stick, body.idle .gallery .g-help { opacity: 0; pointer-events: none; }
+body.idle, body.idle .gallery .g-view canvas, body.idle #view3d canvas { cursor: none; }
+body.clean .display-badge, body.clean .gallery .g-top, body.clean .gallery .g-card, body.clean .gallery .g-stick,
+body.clean .gallery .g-help, body.clean .gallery .g-drawer, body.clean #toast { display: none !important; }
+.clean-hint { position: fixed; right: 16px; bottom: 16px; z-index: 80; border-radius: 999px; padding: 8px 14px;
+  background: rgba(251, 250, 247, 0.9); box-shadow: 0 4px 16px rgba(0,0,0,.2); transition: opacity .5s; }
+body.idle .clean-hint { opacity: 0; pointer-events: none; }

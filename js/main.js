@@ -559,7 +559,9 @@ function leaveMode() {
   if (conn) conn.close();
   conn = null;
   mode = 'normal';
-  document.body.classList.remove('display', 'remote', 'idle');
+  document.body.classList.remove('display', 'remote', 'idle', 'clean');
+  $('cleanHint').hidden = true;
+  view.frameScale = 0;
   $('displayBadge').hidden = true;
   $('remoteCard').hidden = true;
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -578,6 +580,7 @@ async function startDisplay() {
   try { sessionStorage.setItem('sf-display-code', displayCode); } catch { /* ignore */ }
   if (location.hash !== '#display') history.replaceState(null, '', '#display');
   document.body.classList.add('display');
+  view.frameScale = 0.95; // fill more of a TV
   $('remoteMenu').hidden = true;
   setTab('view');
   $('displayBadge').hidden = false;
@@ -610,6 +613,7 @@ async function startDisplay() {
 }
 
 function runCommand(c, v) {
+  if (c === 'clean') { setClean(!!v); return; }
   if (c === 'gallery') { if (v) openGallery(); else closeGallery(); return; }
   if (c === 'gstep') { if (!galleryOpen()) openGallery(); gallery.step(v < 0 ? -1 : 1); return; }
   if (c === 'gtour') { if (!galleryOpen()) openGallery(); gallery.setTour(!!v); return; }
@@ -675,7 +679,26 @@ let idleTimer = 0;
 function wake() {
   document.body.classList.remove('idle');
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if (mode === 'display') document.body.classList.add('idle'); }, 3500);
+  // on a display, and in the gallery, the controls fade when nobody is using them
+  idleTimer = setTimeout(() => {
+    if (mode === 'display' || galleryOpen()) document.body.classList.add('idle');
+  }, mode === 'display' || document.body.classList.contains('clean') ? 3000 : 5000);
+}
+
+// Clean screen: hide every control so only the sculpture shows (for a TV).
+function setClean(on) {
+  document.body.classList.toggle('clean', !!on);
+  $('cleanHint').hidden = !on;
+  if (on && mode === 'display') view.setInset(0);
+  wake();
+}
+
+function toggleFullscreen() {
+  const el = document.documentElement;
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  const req = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!req) { toast('Full screen is not available here. Use the browser’s own full-screen option.'); return; }
+  Promise.resolve(req.call(el)).catch(() => toast('Full screen was refused here. Use the browser’s own full-screen option (F11, or ⌃⌘F on a Mac).'));
 }
 
 // ---------------------------------------------------------------- gallery --
@@ -730,6 +753,7 @@ function openGallery() {
   $('gEmpty').hidden = galleryItems.length > 0;
   $('gCard').hidden = true;
   galleryHelp(false);
+  wake();
   if (mode === 'normal' && location.hash !== '#gallery') history.replaceState(null, '', '#gallery');
 }
 
@@ -739,6 +763,7 @@ function closeGallery() {
   $('gallery').hidden = true;
   $('gDrawer').hidden = true;
   document.body.classList.remove('in-gallery');
+  if (mode !== 'display') { document.body.classList.remove('idle', 'clean'); $('cleanHint').hidden = true; }
   if (location.hash === '#gallery') history.replaceState(null, '', location.pathname + location.search);
   view.resize();
 }
@@ -1008,12 +1033,10 @@ function wire() {
   $('joinForm').onsubmit = e => { e.preventDefault(); startRemote($('joinCode').value); };
   $('rcLeave').onclick = leaveMode;
   $('dbExit').onclick = leaveMode;
-  $('dbFull').onclick = () => {
-    const el = document.documentElement;
-    const req = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (!req) { toast('Full screen is not available here. Use the browser’s own full-screen option.'); return; }
-    Promise.resolve(req.call(el)).catch(() => toast('Full screen was refused here. Use the browser’s own full-screen option.'));
-  };
+  $('dbFull').onclick = toggleFullscreen;
+  $('dbHide').onclick = () => setClean(true);
+  $('cleanHint').onclick = () => setClean(false);
+  $('rcClean').onchange = e => sendCmd('clean', e.target.checked);
   document.querySelectorAll('[data-rview]').forEach(b => { b.onclick = () => { $('rcSway').checked = false; sendCmd('view', b.dataset.rview); }; });
   $('rcBuild').onclick = () => sendCmd('build');
   $('rcSway').onchange = e => sendCmd('sway', e.target.checked);
@@ -1022,7 +1045,7 @@ function wire() {
   $('rcVary').onclick = () => makeIdeas('mutate', $('rcThumbs'), 3);
   $('rcRandom').onclick = () => makeIdeas('random', $('rcThumbs'), 3);
   window.addEventListener('hashchange', routeHash);
-  for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, () => { if (mode === 'display') wake(); });
+  for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel']) window.addEventListener(ev, () => { if (mode === 'display' || galleryOpen()) wake(); }, { passive: true });
   $('stage').addEventListener('click', () => {
     // tap the display to bring the full badge back
     if (mode === 'display') $('displayBadge').classList.remove('mini');
@@ -1032,6 +1055,11 @@ function wire() {
   window.addEventListener('keydown', e => {
     const tag = (e.target.tagName || '').toLowerCase();
     const typing = tag === 'input' || tag === 'select' || tag === 'textarea';
+    const k = e.key.toLowerCase();
+    if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && (mode === 'display' || galleryOpen())) {
+      if (k === 'h') { setClean(!document.body.classList.contains('clean')); return; }
+      if (k === 'f') { toggleFullscreen(); return; }
+    }
     if (galleryOpen()) {
       if (e.key === 'Escape') {
         if (!$('gDrawer').hidden) $('gDrawer').hidden = true;

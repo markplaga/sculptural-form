@@ -63,6 +63,9 @@
         <button id="rcGPrev" aria-label="Previous piece in the gallery">◀</button>
         <button id="rcGNext" aria-label="Next piece in the gallery">▶</button>
         <label class="check"><input id="rcGTour" type="checkbox"> Tour</label>
+      </div>
+      <div class="bar">
+        <label class="check"><input id="rcClean" type="checkbox"> Hide everything on the display</label>
         <button id="rcAddGallery">Add to gallery</button>
       </div>
     </section>
@@ -175,7 +178,8 @@
           <div class="badge-hint" id="badgeHint">Scan the code, or open Sculptural Form, tap Remote… and enter this code.</div>
           <div class="badge-status"><span id="dbDot" class="dot"></span><span id="dbText">Starting…</span></div>
           <div class="bar">
-            <button id="dbFull">Full screen</button>
+            <button id="dbFull" title="Full screen (F)">Full screen</button>
+            <button id="dbHide" class="primary" title="Hide everything but the sculpture (H)">Hide all controls</button>
             <button id="dbExit">Exit</button>
           </div>
         </div>
@@ -267,6 +271,7 @@
     <p>In the studio, tap <em>Add to gallery</em> to hang the design you are working on.</p>
   </div>
 </div>
+<button id="cleanHint" class="clean-hint" hidden>Show controls (H)</button>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

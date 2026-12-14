@@ -103,6 +103,16 @@ phone adds to the display's.
    shows on the display straight away. *Gallery on display* switches the
    display to the gallery; ◀ ▶ and *Tour* walk it from the phone. The display's design is loaded onto
    the phone when it connects.
+4. **Clean screen for a TV**: on the display, tap **Hide all controls** (or
+   press **H**), or tick *Hide everything on the display* on the phone.
+   Only the sculpture (or the gallery) is left. Press **H** again, or move
+   the mouse and tap *Show controls*, to bring them back. **F** toggles full
+   screen. Even without clean mode, controls fade after a few seconds
+   without input, and so does the mouse pointer.
+
+When casting a browser tab to a TV, open the page with `#display` on the
+end of the address, press **F** for full screen and **H** to hide the
+controls.
 
 Outside Claude the devices connect peer-to-peer with PeerJS (its public
 signalling server and TURN relay), so both need internet access. In the Claude artifact they use a shared room instead.

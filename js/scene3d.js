@@ -283,7 +283,7 @@ export class SculptureView {
     if (!b) return;
     const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2, cz = b.depth / 2;
     const size = Math.max(b.maxX - b.minX, (b.maxY - b.minY) * this.camera.aspect) ;
-    const dist = (size / 2) / Math.tan((this.camera.fov * Math.PI) / 360) / Math.min(1, this.camera.aspect) * 1.25 + 50;
+    const dist = (size / 2) / Math.tan((this.camera.fov * Math.PI) / 360) / Math.min(1, this.camera.aspect) * (this.frameScale || 1.25) + 50;
     const target = new THREE.Vector3(cx, cy, cz);
     const dirs = {
       front: [0, 0, 1],
